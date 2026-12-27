@@ -4944,15 +4944,19 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                 [self emit:[NSString stringWithFormat:
                     @"PIDHASH_WALK depth=%u rawLink=%@ link=%@",
                     depth, Hex64(rawLink), Hex64(link)]];
+                // A14 (39-bit VA) proc layout: p_hash LIST_ENTRY at +0x10,
+                // p_pid at +0x28.  The bucket stores &proc->p_hash, so
+                // pid = link + 0x18 and proc = link - 0x10.  (The +0xa0 /
+                // +0x60 layout was the arm64e Duo kernel.)
                 if (!IsSocketPreflightPointer(link) ||
-                    (link & 7) != 0 || link < 0xa0 ||
-                    !readWord(link - 0x40, &pidWord,
+                    (link & 7) != 0 || link < 0x10 ||
+                    !readWord(link + 0x18, &pidWord,
                               @"process hash PID")) break;
                 [self emit:[NSString stringWithFormat:
                     @"PIDHASH_WALK depth=%u pidWord=0x%08x self=%d",
                     depth, (uint32_t)pidWord, getpid()]];
                 if ((uint32_t)pidWord == (uint32_t)getpid()) {
-                    selfProc = link - 0xa0;
+                    selfProc = link - 0x10;
                     break;
                 }
                 if (!readWord(link, &rawLink,
