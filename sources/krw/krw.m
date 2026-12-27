@@ -234,11 +234,11 @@ static const KRWSocketTarget kSocketTargets[] = {
     //     phystokv range walk at 0xfffffff00a9e1d40 (ldr w[+0x10] +
     //     add lsl#14 + ldur [-8] + movk 0xc8a2 + 24-byte stride), adrp +0x540
     //     and +0x548.
-    //   socketDebug: still being derived (the 24B156 socket-init reference
-    //     adrp + add #0x38 has a different shape on this build); left zero
-    //     for now so setup fails cleanly rather than mis-detecting.
+    //   socketDebug 0xfffffff00ad343b8: the socket-init registration at
+    //     0xfffffff00a7356c0 passes the "socket_debug" string and this
+    //     address (adrp x2, 0x5ff000; add x2, x2, #0x3b8); static value 0.
     {"iphone13,1-24A446", 0xfffffff00ad73298ULL,
-     0xfffffff007c53540ULL, 0xfffffff007c53548ULL, 0x0ULL},
+     0xfffffff007c53540ULL, 0xfffffff007c53548ULL, 0xfffffff00ad343b8ULL},
 };
 
 static const KRWSocketTarget *SocketTargetForProfile(
