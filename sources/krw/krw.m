@@ -4810,8 +4810,9 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                 failure = @"socket carrier setup reached its 64-read limit";
                 return NO;
             }
-            if (![self read64AtAddress:address value:value
-                                 error:&operationError]) {
+            if (![self bulkReadAtAddress:address output:value
+                                   size:sizeof(uint64_t)
+                                  error:&operationError]) {
                 failure = [NSString stringWithFormat:@"%@ read failed: %@",
                     label, operationError.localizedDescription ?: @"unknown"];
                 return NO;
@@ -4836,6 +4837,12 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 
     @try {
         do {
+            if (![self beginBulkReadSessionWithError:&operationError]) {
+                failure = [NSString stringWithFormat:
+                    @"socket carrier bulk read session failed: %@",
+                    operationError.localizedDescription ?: @"unknown"];
+                break;
+            }
             if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) != 0) {
                 failure = [NSString stringWithFormat:
                     @"Unix socket pair failed: %s", strerror(errno)];
@@ -5290,6 +5297,10 @@ static void KSLideLogToContext(void *opaque, const char *message) {
             passed = YES;
         } while (0);
     } @finally {
+        if (_bulkReadSessionActive) {
+            NSError *endError = nil;
+            [self endBulkReadSessionWithError:&endError];
+        }
         if (scratchNeedsRestore && scratchSaved &&
             setupWrites == 0x3f && page != MAP_FAILED &&
             fds[0] >= 0 && fds[1] >= 0) {
