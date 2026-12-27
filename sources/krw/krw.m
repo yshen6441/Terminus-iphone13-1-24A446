@@ -4922,6 +4922,11 @@ static void KSLideLogToContext(void *opaque, const char *message) {
             uint64_t hashTable =
                 descriptor | UINT64_C(0xff000000000000);
             uint64_t index = SocketPIDHash((uint32_t)getpid()) & mask;
+            [self emit:[NSString stringWithFormat:
+                @"PIDHASH_DIAG pid=%d descriptor=%@ shift=%u mask=0x%llx table=%@ index=%llu bucket=%@",
+                getpid(), Hex64(descriptor), shift,
+                (unsigned long long)mask, Hex64(hashTable),
+                (unsigned long long)index, Hex64(hashTable + index * 8)]];
             if (mask < 7 || mask > UINT32_MAX ||
                 (mask & (mask + 1)) != 0 ||
                 !IsSocketPreflightPointer(hashTable) ||
@@ -4936,10 +4941,16 @@ static void KSLideLogToContext(void *opaque, const char *message) {
             for (unsigned depth = 0; depth < 16 && rawLink; ++depth) {
                 uint64_t link = SocketPreflightPointer(rawLink);
                 uint64_t pidWord = 0;
+                [self emit:[NSString stringWithFormat:
+                    @"PIDHASH_WALK depth=%u rawLink=%@ link=%@",
+                    depth, Hex64(rawLink), Hex64(link)]];
                 if (!IsSocketPreflightPointer(link) ||
                     (link & 7) != 0 || link < 0xa0 ||
                     !readWord(link - 0x40, &pidWord,
                               @"process hash PID")) break;
+                [self emit:[NSString stringWithFormat:
+                    @"PIDHASH_WALK depth=%u pidWord=0x%08x self=%d",
+                    depth, (uint32_t)pidWord, getpid()]];
                 if ((uint32_t)pidWord == (uint32_t)getpid()) {
                     selfProc = link - 0xa0;
                     break;
