@@ -4991,7 +4991,9 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                     @"TASKSCAN hits=[%@]",
                     [hits componentsJoinedByString:@", "]]];
             }
-            if (!readPointer(task + 0x1b0, &map, @"app map")) break;
+            // A14 task layout: vm_map at task+0x90 (kernelcache
+            // `ldr x19,[x21,#0x90]; ldr x0,[x19,#0x58]`), not +0x28/+0x1b0.
+            if (!readPointer(task + 0x90, &map, @"app map")) break;
             [self emit:[NSString stringWithFormat:
                 @"PT_DIAG map=%@", Hex64(map)]];
             if (!readPointer(map + 0x58, &pmap, @"app pmap")) break;
