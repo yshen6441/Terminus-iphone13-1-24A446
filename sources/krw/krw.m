@@ -3417,7 +3417,14 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         (unsigned long)completedLoads, (unsigned long)totalLoads,
         Hex64(f + 0x30),
         ElapsedMilliseconds(setupStart)]];
-    if (!h12NativeReadCarrier) {
+    {
+        // H11 also writes its admission count explicitly. The +0x70 slot it
+        // otherwise relies on is the live swapins counter on 24A446 (observed
+        // 0x96a7, not naturally zero), so leaving it unset trips the H11
+        // read-gate check and every single-read path fails. Writing 0x100
+        // here (the same value the non-H11 path installs) keeps the H11
+        // consumer's admission count within the accepted range; the relay is
+        // rebuilt by rearm after the read.
         if (![self bootstrapWrite64AtAddress:aux + 0x48
                                        value:0x100 error:error]) return NO;
         completedLoads += 2;
