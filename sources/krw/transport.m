@@ -22,12 +22,13 @@ static BOOL gKRWLoadJournalBuffered = NO;
 static BOOL gKRWLoadJournalBatched = NO;
 static NSMutableData *gKRWLoadJournalBatch;
 /*
- * This is the tiny compiler-service envelope used by the proven H14 clone
+ * This is the tiny compiler-service envelope used by the proven H12/H13 clone
  * transport.  The only architecture-bearing payload is the single "h14g"
- * token; KRWH12CloneMLIR retargets it to "h12g" before giving the package to
- * ANECompilerService.  The compiler output is not used.  Compilation exists
- * only to make the service copy the sibling carrier into aned's trusted clone
- * directory, from which the carrier is loaded without a client sandbox token.
+ * token; KRWH12CloneMLIR retargets it to the active device's "h12g" or "h13g"
+ * token before giving the package to ANECompilerService.  The compiler output
+ * is not used.  Compilation exists only to make the service copy the sibling
+ * carrier into aned's trusted clone directory, from which the carrier is
+ * loaded without a client sandbox token.
  */
 static NSString *const KRWCloneMLIRBase64 =
     @"TUzvUg1NTElSMjIuMC4wZ2l0AAEfBQMHBwMHHQUJAQkLDxMXA7OVEwOVDw8PDwsLCwsLjwuPCw/zCwsPCwsPCw8LCwsLCwsL"
@@ -59,6 +60,18 @@ static NSString *const KRWCloneMLIRBase64 =
     @"L0NvcmUvRmlsZXMvTVBTR3JhcGhVdGlsaXRpZXMubW0ACBUFBQEBCwGLAY0B";
 
 static BOOL KRWNeedsLegacyMPSDialectVersion(void);
+static NSString *KRWSysctlString(const char *name);
+
+static NSString *KRWCloneArchitecture(void) {
+    NSString *machine = KRWSysctlString("hw.machine");
+    NSString *build = KRWSysctlString("kern.osversion");
+    if ([machine isEqualToString:@"iPhone13,1"] &&
+        ([build isEqualToString:@"24A437"] ||
+         [build isEqualToString:@"24A446"])) {
+        return @"h13";
+    }
+    return @"h12";
+}
 
 static NSData *KRWH12CloneMLIR(void) {
     static NSData *mlir;
@@ -73,20 +86,25 @@ static NSData *KRWH12CloneMLIR(void) {
                                           range:NSMakeRange(0,
                                               retargeted.length)];
         if (decoded.length == 1917 && range.location != NSNotFound) {
-            const char replacement[] = "h12g";
-            [retargeted replaceBytesInRange:range
-                                  withBytes:replacement
-                                     length:sizeof(replacement) - 1];
-            if (KRWNeedsLegacyMPSDialectVersion() &&
-                retargeted.length > 0x1b) {
-                uint8_t *bytes = retargeted.mutableBytes;
-                if (bytes[0x1b] == 0x1d) {
-                    // MPS dialect 1.3.14 (patch varint 0x1d) -> 1.3.13
-                    // (0x1b). The 24A446 compiler rejects newer versions.
-                    bytes[0x1b] = 0x1b;
+            NSString *token = [KRWCloneArchitecture()
+                stringByAppendingString:@"g"];
+            NSData *replacement = [token
+                dataUsingEncoding:NSASCIIStringEncoding];
+            if (replacement.length == 4) {
+                [retargeted replaceBytesInRange:range
+                                      withBytes:replacement.bytes
+                                         length:replacement.length];
+                if (KRWNeedsLegacyMPSDialectVersion() &&
+                    retargeted.length > 0x1b) {
+                    uint8_t *bytes = retargeted.mutableBytes;
+                    if (bytes[0x1b] == 0x1d) {
+                        // MPS dialect 1.3.14 (patch varint 0x1d) -> 1.3.13
+                        // (0x1b). The early Rave builds reject newer versions.
+                        bytes[0x1b] = 0x1b;
+                    }
                 }
+                mlir = [retargeted copy];
             }
-            mlir = [retargeted copy];
         }
     });
     return mlir;
@@ -109,22 +127,32 @@ static NSString *KRWSysctlString(const char *name) {
 static BOOL KRWNeedsH12CloneTransport(void) {
     NSString *machine = KRWSysctlString("hw.machine");
     NSString *build = KRWSysctlString("kern.osversion");
-    // A13 H12 targets need the compiler-clone route: the direct precompiled
-    // loader rejects their carrier at program create.
+    // A13 (H12) and A14 (h13) targets need the compiler-clone route: their
+    // AppleH11ANEInterface driver rejects precompiled carriers at program
+    // create (direct loads land as post-store-reject).  The H18 direct
+    // experiment on iPhone13,1 (387f04f) confirmed the same rejection, so A14
+    // keeps the clone route with the bounded hold-flush to stay deadlock-free.
     return ([machine isEqualToString:@"iPhone12,1"] &&
             [build isEqualToString:@"24B156"]) ||
         ([machine isEqualToString:@"iPhone12,3"] &&
          [build isEqualToString:@"24B156"]) ||
         ([machine isEqualToString:@"iPhone12,8"] &&
          ([build isEqualToString:@"24A446"] ||
-          [build isEqualToString:@"24B156"]));
+          [build isEqualToString:@"24B156"])) ||
+        ([machine isEqualToString:@"iPhone13,1"] &&
+         ([build isEqualToString:@"24A437"] ||
+          [build isEqualToString:@"24A446"]));
 }
 
 static BOOL KRWNeedsLegacyMPSDialectVersion(void) {
-    // 24A446's ANE compiler ships the MPS dialect at 1.3.13; the pinned
-    // envelope was emitted against 1.3.14 and is rejected as too new.
-    return [KRWSysctlString("hw.machine") isEqualToString:@"iPhone12,8"] &&
-        [KRWSysctlString("kern.osversion") isEqualToString:@"24A446"];
+    // The 24A446 and 24A437 ANE compilers ship the MPS dialect at 1.3.13; the
+    // pinned envelope was emitted against 1.3.14 and is rejected as too new.
+    // This covers iPhone12,8/24A446 as well as iPhone13,1/24A437 and /24A446.
+    return ([KRWSysctlString("hw.machine") isEqualToString:@"iPhone12,8"] &&
+            [KRWSysctlString("kern.osversion") isEqualToString:@"24A446"]) ||
+        ([KRWSysctlString("hw.machine") isEqualToString:@"iPhone13,1"] &&
+         ([KRWSysctlString("kern.osversion") isEqualToString:@"24A437"] ||
+          [KRWSysctlString("kern.osversion") isEqualToString:@"24A446"]));
 }
 
 static NSLock *KRWLoadJournalLock(void) {
@@ -285,6 +313,17 @@ static BOOL KRWIsReadPostStoreReject(NSError *error) {
 static void KRWRemoveHeldObject(NSMutableArray *objects, id object) {
     NSUInteger index = [objects indexOfObjectIdenticalTo:object];
     if (index != NSNotFound) [objects removeObjectAtIndex:index];
+}
+
+// File deletion can block in the filesystem. Never do it while holding the
+// transport's @synchronized(self): a load waiting at objc_sync_enter(self)
+// deadlocks against a cleanup thread stuck in removeItemAtURL:.  The package
+// paths are unique per load, so deferring the removal is safe.
+static void KRWDeferRemoveURL(NSURL *url) {
+    if (!url) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
+    });
 }
 
 static NSError *KRWTransportError(NSInteger code, NSString *description) {
@@ -613,7 +652,7 @@ static BOOL KRWDirectLoadClonedModel(
         KRWResetLoadJournal();
         KRWAppendLoadJournal([NSString stringWithFormat:
             @"TRANSPORT_START qos=%u mode=%@", _qos,
-            _useH12CloneTransport ? @"h12-compiler-clone" : @"direct"]);
+            _useH12CloneTransport ? @"compiler-clone" : @"direct"]);
         _started = YES;
         return YES;
     }
@@ -630,17 +669,24 @@ static BOOL KRWDirectLoadClonedModel(
     @autoreleasepool {
         NSError *unloadError = nil;
         BOOL unloaded = NO;
+        BOOL removeURL = NO;
         uint64_t handleAfter = UINT64_MAX;
         NSString *failure = nil;
         NSString *journalLine = nil;
         @try {
+            // Do NOT hold @synchronized(self) across the ANE unload call.
+            // Loading a model through a model with the same driver lock can
+            // make the driver's unload path wait on a kernel lock while the
+            // loader waits at objc_sync_enter(self) (24A446 deadlock:
+            // loadModelData -> objc_sync_enter(self) against
+            // performUnloadTicket holding self across unloadModel).
+            unloaded = ((BOOL (*)(id, SEL, id, id, unsigned int,
+                                  NSError **))objc_msgSend)(
+                _client, _unloadSelector, ticket.model, ticket.options,
+                _qos, &unloadError);
+            handleAfter = ((uint64_t (*)(id, SEL))objc_msgSend)(
+                ticket.model, _handleSelector);
             @synchronized (self) {
-                unloaded = ((BOOL (*)(id, SEL, id, id, unsigned int,
-                                      NSError **))objc_msgSend)(
-                    _client, _unloadSelector, ticket.model, ticket.options,
-                    _qos, &unloadError);
-                handleAfter = ((uint64_t (*)(id, SEL))objc_msgSend)(
-                    ticket.model, _handleSelector);
                 journalLine = [NSString stringWithFormat:
                     @"UNLOAD seq=%lu tag=%@ reason=%@ success=%d handle_after=%llu error=%@",
                     (unsigned long)ticket.sequence, ticket.tag, reason,
@@ -650,14 +696,17 @@ static BOOL KRWDirectLoadClonedModel(
                     KRWRemoveHeldObject(_heldObjects, ticket.model);
                     KRWRemoveHeldObject(_heldObjects, ticket.options);
                     KRWRemoveHeldObject(_heldObjects, ticket.data);
-                    [[NSFileManager defaultManager] removeItemAtURL:ticket.url
-                                                              error:nil];
+                    removeURL = YES;
                 } else {
                     failure = [NSString stringWithFormat:
                         @"unload seq=%lu tag=%@ left handle %llu (%@)",
                         (unsigned long)ticket.sequence, ticket.tag, handleAfter,
                         KRWErrorChain(unloadError)];
                 }
+            }
+            if (removeURL) {
+                [[NSFileManager defaultManager] removeItemAtURL:ticket.url
+                                                          error:nil];
             }
         } @catch (NSException *exception) {
             failure = [NSString stringWithFormat:
@@ -811,7 +860,6 @@ static BOOL KRWDirectLoadClonedModel(
             @"ANE load admission is unavailable");
         return NO;
     }
-
     NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:timeout];
     [condition lock];
     NSUInteger initialPending = _pendingUnloads;
@@ -882,13 +930,16 @@ static BOOL KRWDirectLoadClonedModel(
         return nil;
     }
 
+    NSString *architecture = KRWCloneArchitecture();
+    NSString *carrierName = [NSString stringWithFormat:
+        @"carrier.%@.espresso.hwx", [architecture uppercaseString]];
     NSDictionary *architectureOptions = @{
-        @"TargetArchitecture": @"h12",
+        @"TargetArchitecture": architecture,
         @"UseExtendedMachoFormat": @YES,
     };
     NSDictionary *compilerPlist = @{
         @"all": architectureOptions,
-        @"h12": architectureOptions,
+        architecture: architectureOptions,
     };
     NSData *compilerData = [NSPropertyListSerialization
         dataWithPropertyList:compilerPlist
@@ -900,7 +951,7 @@ static BOOL KRWDirectLoadClonedModel(
     NSURL *mlirURL = [packageURL
         URLByAppendingPathComponent:@"main_ANE_region_0_0.bc.mlir"];
     NSURL *carrierURL = [packageURL
-        URLByAppendingPathComponent:@"carrier.H12.espresso.hwx"];
+        URLByAppendingPathComponent:carrierName];
     BOOL packageReady = compilerData && mlirData &&
         [compilerData writeToURL:compilerURL
                          options:NSDataWritingAtomic error:&setupError] &&
@@ -909,7 +960,7 @@ static BOOL KRWDirectLoadClonedModel(
         [data writeToURL:carrierURL options:NSDataWritingAtomic
                    error:&setupError];
     if (!packageReady) {
-        [fileManager removeItemAtURL:packageURL error:nil];
+        KRWDeferRemoveURL(packageURL);
         if (error) *error = setupError ?: KRWTransportError(
             24, @"failed to construct H12 compiler-clone package");
         return nil;
@@ -917,13 +968,15 @@ static BOOL KRWDirectLoadClonedModel(
 
     SEL modelSelector =
         NSSelectorFromString(@"modelAtURL:key:mpsConstants:");
+    NSString *constantsKey = [NSString stringWithFormat:
+        @"krw-%@-clone-constants", architecture];
     NSString *compileKey = [NSString stringWithFormat:
-        @"krw-h12-clone-compile-%@", uuid];
+        @"krw-%@-clone-compile-%@", architecture, uuid];
     id compileModel = ((id (*)(id, SEL, id, id, id))objc_msgSend)(
         (id)_modelClass, modelSelector, packageURL, compileKey,
-        @"krw-h12-clone-constants");
+        constantsKey);
     if (!compileModel) {
-        [fileManager removeItemAtURL:packageURL error:nil];
+        KRWDeferRemoveURL(packageURL);
         if (error) *error = KRWTransportError(
             25, @"failed to create H12 compiler-clone model");
         return nil;
@@ -933,7 +986,7 @@ static BOOL KRWDirectLoadClonedModel(
         @"kANEFModelType": @"kANEFModelANECIR",
         @"kANEFCompilerOptionsFilenameKey": @"compiler_options.plist",
         @"kANEFNetPlistFilenameKey": @"main_ANE_region_0_0.bc.mlir",
-        @"kANEFTargetArchitectureKey": @"h12",
+        @"kANEFTargetArchitectureKey": architecture,
         @"kANEFRetainModelsWithoutSourceURLKey": @YES,
     };
     NSError *compileError = nil;
@@ -955,7 +1008,7 @@ static BOOL KRWDirectLoadClonedModel(
         (unsigned long)sequence, tag, compiled,
         compiledInput ?: @"<nil>", KRWErrorChain(compileError)]);
     if (!compiled || compiledInput.length == 0) {
-        [fileManager removeItemAtURL:packageURL error:nil];
+        KRWDeferRemoveURL(packageURL);
         if (error) *error = compileError ?: KRWTransportError(
             26, @"H12 compiler service did not return a clone path");
         return nil;
@@ -964,16 +1017,16 @@ static BOOL KRWDirectLoadClonedModel(
     NSString *cloneDirectory =
         [compiledInput stringByDeletingLastPathComponent];
     NSString *clonedCarrierPath = [cloneDirectory
-        stringByAppendingPathComponent:@"carrier.H12.espresso.hwx"];
+        stringByAppendingPathComponent:carrierName];
     NSURL *clonedCarrierURL =
         [NSURL fileURLWithPath:clonedCarrierPath isDirectory:NO];
     NSString *loadKey = [NSString stringWithFormat:
-        @"krw-h12-clone-load-%@", uuid];
+        @"krw-%@-clone-load-%@", architecture, uuid];
     id model = ((id (*)(id, SEL, id, id, id))objc_msgSend)(
         (id)_modelClass, modelSelector, clonedCarrierURL, loadKey,
-        @"krw-h12-clone-constants");
+        constantsKey);
     if (!model || ![model respondsToSelector:_handleSelector]) {
-        [fileManager removeItemAtURL:packageURL error:nil];
+        KRWDeferRemoveURL(packageURL);
         if (error) *error = KRWTransportError(
             27, @"failed to construct cloned H12 carrier model");
         return nil;
@@ -988,7 +1041,7 @@ static BOOL KRWDirectLoadClonedModel(
     id loadConnection = ((id (*)(id, SEL, id, id))objc_msgSend)(
         _client, connectionSelector, model, options);
     if (!loadConnection) {
-        [fileManager removeItemAtURL:packageURL error:nil];
+        KRWDeferRemoveURL(packageURL);
         if (error) *error = KRWTransportError(
             28, @"failed to select aned connection for cloned H12 carrier");
         return nil;
@@ -1063,7 +1116,7 @@ static BOOL KRWDirectLoadClonedModel(
         for (id object in loadObjects) {
             KRWRemoveHeldObject(_heldObjects, object);
         }
-        [fileManager removeItemAtURL:packageURL error:nil];
+        KRWDeferRemoveURL(packageURL);
     }
     return result;
 }
@@ -1101,16 +1154,35 @@ static BOOL KRWDirectLoadClonedModel(
         }
         if (![self waitForLoadCapacityWithTimeout:KRWLoadAdmissionTimeout
                                              error:error]) return nil;
-        @synchronized (self) {
+        if (_useH12CloneTransport) {
             if (!data.length || !tag.length) {
                 if (error) *error = KRWTransportError(4,
                     @"empty model or tag");
                 return nil;
             }
-
-            if (_useH12CloneTransport) {
-                return [self loadH12ClonedModelData:data tag:tag
-                                             error:error];
+            // The H13 compiler-clone path talks to ANECompilerService. Run it
+            // on the same serial cleanup queue as the unloads so a clone load
+            // never overlaps an in-flight unload. On 24A446 the ANE driver
+            // deadlocks when a load waits for read on a krwlock that the
+            // unload holds while blocked on the compiler service. Keep it
+            // outside @synchronized(self): performUnloadTicket briefly takes
+            // that lock on the same queue, and a dispatch_sync while holding
+            // it would invert the lock order.
+            __block KRWModelLoadResult *clonedResult = nil;
+            __block NSError *clonedError = nil;
+            dispatch_sync(_cleanupQueue, ^{
+                clonedResult = [self loadH12ClonedModelData:data
+                                                       tag:tag
+                                                     error:&clonedError];
+            });
+            if (error) *error = clonedError;
+            return clonedResult;
+        }
+        @synchronized (self) {
+            if (!data.length || !tag.length) {
+                if (error) *error = KRWTransportError(4,
+                    @"empty model or tag");
+                return nil;
             }
 
             NSString *safeTag = [[tag componentsSeparatedByCharactersInSet:
@@ -1249,8 +1321,7 @@ static BOOL KRWDirectLoadClonedModel(
                 for (id object in loadObjects) {
                     KRWRemoveHeldObject(_heldObjects, object);
                 }
-                [[NSFileManager defaultManager] removeItemAtURL:url
-                                                           error:nil];
+                KRWDeferRemoveURL(url);
             }
             return result;
         }

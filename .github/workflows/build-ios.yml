@@ -1,0 +1,74 @@
+name: Build Terminus (iPhone13,1 / 24A446)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build with Apple xcodebuild on ARM64 Linux (iDroid)
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@main
+        with:
+          prepare-swiftpm: "false"
+          timeout: "1500"
+          command: |
+            set -euo pipefail
+            cd /work/workspace
+            xcodebuild \
+              -project Terminus.xcodeproj \
+              -target Terminus \
+              -configuration Release \
+              -sdk iphoneos \
+              SYMROOT=/work/workspace/build/sym \
+              OBJROOT=/work/workspace/build/obj \
+              ARCHS=arm64e ONLY_ACTIVE_ARCH=NO \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" \
+              build
+            xcodebuild \
+              -project demo/Demo.xcodeproj \
+              -target Demo \
+              -configuration Release \
+              -sdk iphoneos \
+              SYMROOT=/work/workspace/build/sym \
+              OBJROOT=/work/workspace/build/obj \
+              ARCHS=arm64e ONLY_ACTIVE_ARCH=NO \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" \
+              build
+
+      - name: Fetch exact-build kernelcache from Apple CDN
+        run: |
+          set -euo pipefail
+          python3 tools/fetch_kernelcache_member.py \
+            --url "https://updates.cdn-apple.com/2026FallFCS/d1cd8e9c-7afc-42aa-99d4-dda92b9fe9db/iPhone13,1_27.0.1_24A446_Restore.ipsw" \
+            --member kernelcache.release.iphone13 \
+            --out kernelcache.iphone13,1-24A446
+
+      - name: Package unsigned IPAs
+        run: |
+          set -euo pipefail
+          for NAME in Terminus Demo; do
+            APP="$(find build/sym -maxdepth 2 -type d -name "$NAME.app" | head -1)"
+            test -n "$APP"
+            rm -rf Payload "$NAME-iphone13,1-24A446-unsigned.ipa"
+            mkdir -p Payload
+            cp -R "$APP" Payload/
+            cp kernelcache.iphone13,1-24A446 "Payload/$NAME.app/kernelcache.iphone13,1-24A446"
+            zip -qry "$NAME-iphone13,1-24A446-unsigned.ipa" Payload
+          done
+          rm -rf Payload
+          ls -l *.ipa
+
+      - name: Upload unsigned IPAs
+        uses: actions/upload-artifact@v4
+        with:
+          name: Terminus-iphone13,1-24A446-unsigned-ipa
+          path: |
+            Terminus-iphone13,1-24A446-unsigned.ipa
+            Demo-iphone13,1-24A446-unsigned.ipa

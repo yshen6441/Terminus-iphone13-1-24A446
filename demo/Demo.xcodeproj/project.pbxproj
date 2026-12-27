@@ -23,6 +23,8 @@
 		A1000000000000000000000F /* libkrw_conformance.m in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000019 /* libkrw_conformance.m */; };
 		A1000000000000000000001D /* zero_h12_template.hwx in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002E /* zero_h12_template.hwx */; };
 		A1000000000000000000001E /* read_h12_template.hwx in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002F /* read_h12_template.hwx */; };
+		A10000000000000000000042 /* read_h13_template.hwx in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000042 /* read_h13_template.hwx */; };
+		A10000000000000000000043 /* zero_h13_template.hwx in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000043 /* zero_h13_template.hwx */; };
 		A10000000000000000000020 /* hwx_layout.m in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000032 /* hwx_layout.m */; };
 		A10000000000000000000021 /* rc_compat.m in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000034 /* rc_compat.m */; };
 		A10000000000000000000022 /* remotecall.m in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000036 /* remotecall.m */; };
@@ -68,6 +70,8 @@
 		A20000000000000000000019 /* libkrw_conformance.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = libkrw_conformance.m; sourceTree = "<group>"; };
 		A2000000000000000000002E /* zero_h12_template.hwx */ = {isa = PBXFileReference; lastKnownFileType = file; path = zero_h12_template.hwx; sourceTree = "<group>"; };
 		A2000000000000000000002F /* read_h12_template.hwx */ = {isa = PBXFileReference; lastKnownFileType = file; path = read_h12_template.hwx; sourceTree = "<group>"; };
+		A20000000000000000000042 /* read_h13_template.hwx */ = {isa = PBXFileReference; lastKnownFileType = file; path = read_h13_template.hwx; sourceTree = "<group>"; };
+		A20000000000000000000043 /* zero_h13_template.hwx */ = {isa = PBXFileReference; lastKnownFileType = file; path = zero_h13_template.hwx; sourceTree = "<group>"; };
 		A20000000000000000000031 /* hwx_layout.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = hwx_layout.h; sourceTree = "<group>"; };
 		A20000000000000000000032 /* hwx_layout.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = hwx_layout.m; sourceTree = "<group>"; };
 		A20000000000000000000033 /* rc_compat.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = rc_compat.h; sourceTree = "<group>"; };
@@ -209,6 +213,8 @@
 				A2000000000000000000000B /* zero_template.hwx */,
 				A2000000000000000000002F /* read_h12_template.hwx */,
 				A2000000000000000000002E /* zero_h12_template.hwx */,
+				A20000000000000000000042 /* read_h13_template.hwx */,
+				A20000000000000000000043 /* zero_h13_template.hwx */,
 				A20000000000000000000015 /* zero_h18_template.hwx */,
 			);
 			path = ../resources;
@@ -309,6 +315,8 @@
 				A10000000000000000000007 /* zero_template.hwx in Resources */,
 				A1000000000000000000001E /* read_h12_template.hwx in Resources */,
 				A1000000000000000000001D /* zero_h12_template.hwx in Resources */,
+				A10000000000000000000042 /* read_h13_template.hwx in Resources */,
+				A10000000000000000000043 /* zero_h13_template.hwx in Resources */,
 				A1000000000000000000000D /* zero_h18_template.hwx in Resources */,
 				A10000000000000000000025 /* Assets.xcassets in Resources */,
 				A10000000000000000000026 /* revealer_squircle.png in Resources */,

@@ -1,0 +1,88 @@
+{
+  "addresses": {
+    "bulk_read_ack_control_base": "0xfffffff00acac118",
+    "bulk_read_ack_data_base": "0xfffffff00ad397f0",
+    "bulk_read_control_base": "0xfffffff00acac1e0",
+    "bulk_read_data_base": "0xfffffff00ad398ec",
+    "host_vm_info64_control_base": "0xfffffff00acac0f0",
+    "host_vm_info64_data_base": "0xfffffff00ad39650",
+    "host_vm_info64_size": "0x1a0",
+    "image_size": "0x3eb4000",
+    "scratch_base": "0xfffffff00ad79000",
+    "scratch_size": "0x3000",
+    "static_kernel_base": "0xfffffff00700c000",
+    "text_exec_base": "0xfffffff00a158000",
+    "text_exec_probe_size": "0x100000",
+    "trace_ring_base": "0xfffffff00ae806f0",
+    "trace_ring_counter": "0xfffffff00ae986f0"
+  },
+  "ane_interface": "com.apple.driver.AppleH11ANEInterface",
+  "build": "24A437",
+  "evidence": {
+    "bulk_flavor_3_table_index": 7,
+    "bulk_flavor_5_table_index": 2,
+    "exact_callee_saved_planes": [
+      97,
+      98,
+      103,
+      104
+    ],
+    "exact_caller_procedure_planes": [
+      163,
+      164
+    ],
+    "graphics_data_base": "0xfffffff00ae7bcc8",
+    "graphics_data_size": "0x1ca48",
+    "host_stats_signature": "0xfffffff00a1a38a8",
+    "host_stats_variant": "umull",
+    "hwx_cpu_subtype": 4,
+    "kernel_data_bss_end": "0xfffffff00ad78fc8",
+    "kernel_data_segment_end": "0xfffffff00ad7c000",
+    "read_context_planes": [
+      251,
+      252
+    ],
+    "read_post_object_link_offset": "0x2710",
+    "read_sink_planes": [
+      237,
+      238
+    ],
+    "scratch_derivation": "final page-aligned 0x3000 bytes of the kernel __DATA linker padding after __bss; __bss ends 0xfffffff00ad78fc8 and the writable segment ends 0xfffffff00ad7c000",
+    "trace_counter_offset": "0x1ca28",
+    "trace_ring_offset": "0x4a28",
+    "write_sink_planes": [
+      93,
+      94
+    ],
+    "zero_sink_planes": [
+      105,
+      106
+    ]
+  },
+  "firmware": {
+    "kernelcache_member": "kernelcache.release.iphone13 (IM4P krnl, LZFSE bvx2 decoded fileset 66,535,424 bytes)",
+    "ipsw_url": "https://updates.cdn-apple.com/2026FallFCS/fd5697d0-e809-40f4-85b7-31c2efab25c1/iPhone13,1_27.0_24A437_Restore.ipsw"
+  },
+  "kernel_sha256": "47505609b5c6f1d94e233ccc112a610f0c728a55c304b557c3ae828764f99f7a",
+  "machine": "iPhone13,1",
+  "notes": [
+    "Derived from the exact 24A437 decoded fileset kernelcache; tools/target_profile.py resolves every kernel address listed above.",
+    "hwx_cpu_subtype 4 comes from AppleH11ANEInterface initializeANESoCConfig's h13 branch; the device ANE firmware is h13_ane_fw_styx_d5x.im4p.",
+    "The 24A437 ANE driver layout differs from 24B156 in the bind caller: the read result register is saved x26 (planes 237/238), the max-write pointer is saved x24 (93/94), and the exact caller procedure slot moved to main-sp+0xd8 (163/164).",
+    "The 27.0 programLoadFromMachoFile loads its read aux/envelope pair from context offsets +0x2710/+0x2718.",
+    "read_h13_template.hwx is a retargeted copy of the native H12 read carrier with HWX subtype 4 and sink planes 237/238.",
+    "zero_h13_template.hwx is a retargeted copy of the two-map zero-redirect carrier with HWX subtype 4; its second map pair suppresses the post-store helper writeback.",
+    "Runtime-validated on physical iPhone 12 mini (iPhone13,1) on iOS 27.0 (24A437); kernel I/O conformance passed."
+  ],
+  "runtime_validated": true,
+  "runtime_validation": {
+    "capabilities": "0xbff",
+    "date": "2026-12-26",
+    "kernel_base": "0xfffffff04d470000",
+    "kernel_slide": "0x46464000",
+    "proof": "kernel I/O conformance passed"
+  },
+  "schema": 1,
+  "status": "runtime-validated",
+  "templates_validated": true
+}

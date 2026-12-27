@@ -594,12 +594,12 @@ int frankiesl0p_rc_statetest(void)
 // Live-verified offsets (24B156, A13).
 #define RC_TASK_THREADS         0x50    // task.threads queue head (next at +0x50)
 #define RC_TASK_ITK_SPACE       0x310
-#define RC_TASK_EXC_GUARD       0x5ec   // task_exc_guard (32-bit)
+#define RC_TASK_EXC_GUARD       gRCTaskExcGuard   // task_exc_guard (32-bit)
 #define RC_PROC_NAME            0x55c
 #define RC_THREAD_CHAIN         0x3f8   // thread.task_threads.next
 #define RC_THREAD_T_TRO         0x408
 #define RC_THREAD_MUTEX_DATA    0x430   // thread.ast(0x424)+4 = mutex, state.data at +8
-#define RC_THREAD_CTID          0x4d8   // ctid: unlock fast path reads current_thread+0x4d8 as owner
+#define RC_THREAD_CTID          gRCThreadCtid   // ctid: unlock fast path owner
 #define RC_TRO_PROC             0x18
 #define RC_TRO_TASK             0x28
 #define RC_TRO_EXC_ACTIONS      0x30
@@ -958,7 +958,7 @@ static uint64_t rc_stack_saved_state(uint64_t thread)
 // register slot in the context-saved state carries the callee's value, not
 // tro.  The frame is found by its saved return address; with
 // fp = sp+0x60 the spill sits at fp-0x48.
-#define RC_LR_AFTER_MTX_LOCK 0xfffffff00a16538cULL
+#define RC_LR_AFTER_MTX_LOCK gRCLrAfterMtxLock
 #define RC_MTX_X27_SPILL_FROM_FP (-0x48)
 
 static uint64_t rc_find_spilled_tro(uint64_t kstack)

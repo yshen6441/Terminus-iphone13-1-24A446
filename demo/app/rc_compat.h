@@ -8,7 +8,7 @@
 #import "krw.h"
 
 // Minimal shim of the libjailbreak surface used by the RemoteCall code, with
-// hardcoded iPhone12,8 / iOS 27.2.1 (24B156) constants.  The spelling of
+// exact-build constants for iPhone12,8 / 24B156 and iPhone13,1 / 24A437-24A446.
 // ksymbol()/koffsetof()/ksizeof() matches libjailbreak so the ported code is
 // unchanged.  Values marked "repo" were cross-checked in the 24B156
 // kernelcache/KDK; "live" were verified on device through the KRW proof.
@@ -35,6 +35,10 @@ typedef struct {
 extern rc_system_info_t gSystemInfo;
 
 void rc_compat_init(uint64_t slide);
+
+extern uint64_t gRCTaskExcGuard;
+extern uint64_t gRCThreadCtid;
+extern uint64_t gRCLrAfterMtxLock;
 
 int kreadbuf(uint64_t va, void *out, size_t len);
 uint64_t kread64(uint64_t va);

@@ -5,6 +5,7 @@ NS_ASSUME_NONNULL_BEGIN
 typedef NS_ENUM(NSUInteger, RCDemoTarget) {
     RCDemoTargetUnsupported,
     RCDemoTargetLegacy24B156,
+    RCDemoTargetLegacy24A437,
     RCDemoTargetDuo24A94425,
     RCDemoTargetX1Phone24A446,
 };

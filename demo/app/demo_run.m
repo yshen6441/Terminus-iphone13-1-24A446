@@ -74,8 +74,14 @@ static BOOL RunLegacy(KRWInfo info, void (^report)(DemoPhase))
 {
     rc_compat_init(info.kernelSlide);
 
+    // Stable-socket targets (24B156 sockets, and iPhone13,1 at 24A446) have
+    // already stopped ANE inside krw_init: kread/kwrite go through the socket,
+    // so there is no ANE bulk session to open or close.
+    BOOL stableSocket = info.primitiveReadSize == sizeof(uint64_t) &&
+        info.sourceGuardSize == 0;
+
     NSString *error = nil;
-    if (!RCBulkSessionBegin(&error)) {
+    if (!stableSocket && !RCBulkSessionBegin(&error)) {
         DemoLog([NSString stringWithFormat:
             @"bulk session begin failed; reboot before retrying: %@", error]);
         return NO;
@@ -85,11 +91,13 @@ static BOOL RunLegacy(KRWInfo info, void (^report)(DemoPhase))
         ReportRemoteCallStage(report, stage);
     });
 
-    NSString *endError = nil;
-    if (!RCBulkSessionEnd(&endError)) {
-        DemoLog([NSString stringWithFormat:
-            @"bulk session end failed; reboot before retrying: %@", endError]);
-        return NO;
+    if (!stableSocket) {
+        NSString *endError = nil;
+        if (!RCBulkSessionEnd(&endError)) {
+            DemoLog([NSString stringWithFormat:
+                @"bulk session end failed; reboot before retrying: %@", endError]);
+            return NO;
+        }
     }
     if (status != 0) {
         DemoLog([NSString stringWithFormat:@"RemoteCall failed: %d", status]);
@@ -112,7 +120,8 @@ void RemoteCallRun(void (^phase)(DemoPhase))
             return;
         }
 
-        if (target == RCDemoTargetLegacy24B156) {
+        if (target == RCDemoTargetLegacy24B156 ||
+            target == RCDemoTargetLegacy24A437) {
             NSString *error = nil;
             if (!RCBulkSessionAdmit(&error)) {
                 DemoLog(error);

@@ -27,6 +27,13 @@ RCDemoTarget RCDemoCurrentTarget(NSString **machineOut, NSString **buildOut)
         [build isEqualToString:@"24B156"]) {
         return RCDemoTargetLegacy24B156;
     }
+    // iPhone13,1 (A14): 24A437 and 24A446 share the same XNU kernel and
+    // AppleH11ANEInterface; RemoteCall uses the h13 offsets in rc_compat.m.
+    if ([machine isEqualToString:@"iPhone13,1"] &&
+        ([build isEqualToString:@"24A437"] ||
+         [build isEqualToString:@"24A446"])) {
+        return RCDemoTargetLegacy24A437;
+    }
     if ([machine isEqualToString:@"iPhone19,4"] &&
         [build isEqualToString:@"24A94425"]) {
         return RCDemoTargetDuo24A94425;

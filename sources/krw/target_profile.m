@@ -354,6 +354,162 @@ static const KRWTargetProfile kProfiles[] = {
         .zeroMapCount = 1,
     },
     {
+        // A14 (iPhone13,1) on 27.0.  Every kernel address and the ANE stack
+        // geometry below are derived from the exact 24A437 kernelcache.
+        // AppleH11ANEInterface's h13 configuration uses HWX subtype 4.
+        .identifier = "iphone13,1-24A437",
+        .machine = "iPhone13,1",
+        .build = "24A437",
+        .capabilities = KRWCapabilityBootKCRead |
+            KRWCapabilityBootKCWrite |
+            KRWCapabilityUnalignedBufferIO |
+            KRWCapabilityExactRelayRestore |
+            KRWCapabilityTransientZeroWrite |
+            KRWCapabilityArbitraryMappedRead |
+            KRWCapabilityArbitraryMappedWrite |
+            KRWCapabilityCrossQwordIO |
+            KRWCapabilityCrossPageIO |
+            KRWCapabilityNeighborPreserving |
+            KRWCapabilityPersistentLifecycle,
+        .staticKernelBase = 0xfffffff00700c000ULL,
+        .imageSize = 0x3eb4000ULL,
+        .traceRingBase = 0xfffffff00ae806f0ULL,
+        .traceRingCounter = 0xfffffff00ae986f0ULL,
+        // Exact-build kernel __DATA,__bss ends at 0xfffffff00ad78fc8 while
+        // its writable segment ends at 0xfffffff00ad7c000.  Use the final
+        // page-aligned 0x3000 bytes of that linker padding.
+        .scratchBase = 0xfffffff00ad79000ULL,
+        .scratchSize = 0x3000ULL,
+        .textExecBase = 0xfffffff00a158000ULL,
+        .textExecProbeSize = 0x100000ULL,
+        // host_statistics64 cache table at 0xfffffff00acac0c8, stride 0x28.
+        // Entry 1 (HOST_VM_INFO64) points at 0xfffffff00ad39650; the table
+        // fixups give the same flavor-3 and flavor-5 bulk entries as H12.
+        .hostVMInfo64ControlBase = 0xfffffff00acac0f0ULL,
+        .hostVMInfo64DataBase = 0xfffffff00ad39650ULL,
+        .hostVMInfo64Size = 0x1a0,
+        .bulkReadControlBase = 0xfffffff00acac1e0ULL,
+        .bulkReadDataBase = 0xfffffff00ad398ecULL,
+        .bulkReadFlavor = 3,
+        .bulkReadCount = 4,
+        .bulkReadAckControlBase = 0xfffffff00acac118ULL,
+        .bulkReadAckDataBase = 0xfffffff00ad397f0ULL,
+        .bulkReadAckFlavor = 5,
+        .bulkReadAckCount = 12,
+        // The 27.0 H13 driver loads its read aux/envelope pair from
+        // +0x2710/+0x2718 instead of 24B156's +0x2748/+0x2750.
+        .readPostObjectLinkOffset = 0x2710,
+        // programLoadFromMachoFile writes its result through saved x26
+        // (planes 237/238); the context pointer remains saved x19 (251/252).
+        .readSinkLowPlane = 237,
+        .readSinkHighPlane = 238,
+        .hwxCPUSubtype = 4,
+        .readTemplate = "read_h13_template",
+        .readTemplateSize = 65536,
+        .readTemplateSHA256 =
+            "729e2cea6e95b2676c1d5c30de811eebe6846a95b49421a5ca2e503ca7009802",
+        .writeTemplate = "write_max_template",
+        .writeTemplateSize = 81920,
+        .writeTemplateSHA256 =
+            "e42142a4703dc6f575eda8ce3b3044a77a4b35b51b22a731455c3585d188e280",
+        // The max store reloads the caller's pointer from saved x24 in the
+        // bind caller, which sits at plane 93/94 on this build.
+        .writeLowPlane = 93,
+        .writeHighPlane = 94,
+        .exactBindVectorOffset = 0x160,
+        .exactWriteTemplate = "write_exact6_template",
+        .exactWriteTemplateSize = 81920,
+        .exactWriteTemplateSHA256 =
+            "8c176a4379c7c7ad30558ba5452c3f1f573f7b3bb430ddff48ae14a08cc8b636",
+        // The 27.0-era two-map zero-redirect carrier suppresses the post-store
+        // helper writeback while the second map pair performs the zero store.
+        .zeroTemplate = "zero_h13_template",
+        .zeroTemplateSize = 81920,
+        .zeroTemplateSHA256 =
+            "77117e923fa7a12cc00063571814440265be661bd49ae720ea2bc3db335eb16c",
+        .zeroMapCount = 2,
+    },
+    {
+        // A14 (iPhone13,1) on 27.0.1.  The exact 24A446 fileset kernelcache
+        // is byte-identical to 24A437 for com.apple.kernel and
+        // AppleH11ANEInterface (only 15 peripheral kexts differ), so every
+        // kernel address and the H13 ANE stack geometry below carry over
+        // exactly.  Exact 24A446 kernelcache SHA-256:
+        // 76e0da7892f11a1ff7265cf217306c1211434682a2f398f6bfd7a042d7611fd4
+        // AppleH11ANEInterface's h13 configuration uses HWX subtype 4.
+        .identifier = "iphone13,1-24A446",
+        .machine = "iPhone13,1",
+        .build = "24A446",
+        .capabilities = KRWCapabilityBootKCRead |
+            KRWCapabilityBootKCWrite |
+            KRWCapabilityUnalignedBufferIO |
+            KRWCapabilityExactRelayRestore |
+            KRWCapabilityTransientZeroWrite |
+            KRWCapabilityArbitraryMappedRead |
+            KRWCapabilityArbitraryMappedWrite |
+            KRWCapabilityCrossQwordIO |
+            KRWCapabilityCrossPageIO |
+            KRWCapabilityNeighborPreserving |
+            KRWCapabilityPersistentLifecycle,
+        .staticKernelBase = 0xfffffff00700c000ULL,
+        .imageSize = 0x3eb4000ULL,
+        .traceRingBase = 0xfffffff00ae806f0ULL,
+        .traceRingCounter = 0xfffffff00ae986f0ULL,
+        // Exact-build kernel __DATA,__bss ends at 0xfffffff00ad78fc8 while
+        // its writable segment ends at 0xfffffff00ad7c000.  Use the final
+        // page-aligned 0x3000 bytes of that linker padding.
+        .scratchBase = 0xfffffff00ad79000ULL,
+        .scratchSize = 0x3000ULL,
+        .textExecBase = 0xfffffff00a158000ULL,
+        .textExecProbeSize = 0x100000ULL,
+        // host_statistics64 cache table at 0xfffffff00acac0c8, stride 0x28.
+        // Entry 1 (HOST_VM_INFO64) points at 0xfffffff00ad39650; the table
+        // fixups give the same flavor-3 and flavor-5 bulk entries as H12.
+        .hostVMInfo64ControlBase = 0xfffffff00acac0f0ULL,
+        .hostVMInfo64DataBase = 0xfffffff00ad39650ULL,
+        .hostVMInfo64Size = 0x1a0,
+        .bulkReadControlBase = 0xfffffff00acac1e0ULL,
+        .bulkReadDataBase = 0xfffffff00ad398ecULL,
+        .bulkReadFlavor = 3,
+        .bulkReadCount = 4,
+        .bulkReadAckControlBase = 0xfffffff00acac118ULL,
+        .bulkReadAckDataBase = 0xfffffff00ad397f0ULL,
+        .bulkReadAckFlavor = 5,
+        .bulkReadAckCount = 12,
+        // The 27.0 H13 driver loads its read aux/envelope pair from
+        // +0x2710/+0x2718 instead of 24B156's +0x2748/+0x2750.
+        .readPostObjectLinkOffset = 0x2710,
+        // programLoadFromMachoFile writes its result through saved x26
+        // (planes 237/238); the context pointer remains saved x19 (251/252).
+        .readSinkLowPlane = 237,
+        .readSinkHighPlane = 238,
+        .hwxCPUSubtype = 4,
+        .readTemplate = "read_h13_template",
+        .readTemplateSize = 65536,
+        .readTemplateSHA256 =
+            "729e2cea6e95b2676c1d5c30de811eebe6846a95b49421a5ca2e503ca7009802",
+        .writeTemplate = "write_max_template",
+        .writeTemplateSize = 81920,
+        .writeTemplateSHA256 =
+            "e42142a4703dc6f575eda8ce3b3044a77a4b35b51b22a731455c3585d188e280",
+        // The max store reloads the caller's pointer from saved x24 in the
+        // bind caller, which sits at plane 93/94 on this build.
+        .writeLowPlane = 93,
+        .writeHighPlane = 94,
+        .exactBindVectorOffset = 0x160,
+        .exactWriteTemplate = "write_exact6_template",
+        .exactWriteTemplateSize = 81920,
+        .exactWriteTemplateSHA256 =
+            "8c176a4379c7c7ad30558ba5452c3f1f573f7b3bb430ddff48ae14a08cc8b636",
+        // The 27.0-era two-map zero-redirect carrier suppresses the post-store
+        // helper writeback while the second map pair performs the zero store.
+        .zeroTemplate = "zero_h13_template",
+        .zeroTemplateSize = 81920,
+        .zeroTemplateSHA256 =
+            "77117e923fa7a12cc00063571814440265be661bd49ae720ea2bc3db335eb16c",
+        .zeroMapCount = 2,
+    },
+    {
         // A20 Pro (iPhone19,2) on 27.0.1.  Every kernel address below comes
         // from the exact 24A446 arm64e.x1 release kernelcache.  The H16 ANE
         // parser's complete caller chain retains the H18 carrier geometry:

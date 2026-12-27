@@ -1,0 +1,107 @@
+{
+  "addresses": {
+    "bulk_read_ack_control_base": "0xfffffff00acac118",
+    "bulk_read_ack_data_base": "0xfffffff00ad397f0",
+    "bulk_read_control_base": "0xfffffff00acac1e0",
+    "bulk_read_data_base": "0xfffffff00ad398ec",
+    "host_vm_info64_control_base": "0xfffffff00acac0f0",
+    "host_vm_info64_data_base": "0xfffffff00ad39650",
+    "host_vm_info64_size": "0x1a0",
+    "image_size": "0x3eb4000",
+    "scratch_base": "0xfffffff00ad79000",
+    "scratch_size": "0x3000",
+    "static_kernel_base": "0xfffffff00700c000",
+    "text_exec_base": "0xfffffff00a158000",
+    "text_exec_probe_size": "0x100000",
+    "trace_ring_base": "0xfffffff00ae806f0",
+    "trace_ring_counter": "0xfffffff00ae986f0"
+  },
+  "ane_interface": "com.apple.driver.AppleH11ANEInterface",
+  "build": "24A446",
+  "evidence": {
+    "bulk_flavor_3_table_index": 7,
+    "bulk_flavor_5_table_index": 2,
+    "exact_callee_saved_planes": [
+      97,
+      98,
+      103,
+      104
+    ],
+    "exact_caller_procedure_planes": [
+      163,
+      164
+    ],
+    "graphics_data_base": "0xfffffff00ae7bcc8",
+    "graphics_data_size": "0x1ca48",
+    "host_stats_signature": "0xfffffff00a1a38a8",
+    "host_stats_variant": "umull",
+    "hwx_cpu_subtype": 4,
+    "kernel_data_bss_end": "0xfffffff00ad78fc8",
+    "kernel_data_segment_end": "0xfffffff00ad7c000",
+    "read_context_planes": [
+      251,
+      252
+    ],
+    "read_post_object_link_offset": "0x2710",
+    "read_sink_planes": [
+      237,
+      238
+    ],
+    "scratch_derivation": "final page-aligned 0x3000 bytes of the kernel __DATA linker padding after __bss; __bss ends 0xfffffff00ad78fc8 and the writable segment ends 0xfffffff00ad7c000",
+    "trace_counter_offset": "0x1ca28",
+    "trace_ring_offset": "0x4a28",
+    "write_sink_planes": [
+      93,
+      94
+    ],
+    "zero_sink_planes": [
+      105,
+      106
+    ]
+  },
+  "firmware": {
+    "ipsw_url": "https://updates.cdn-apple.com/2026FallFCS/d1cd8e9c-7afc-42aa-99d4-dda92b9fe9db/iPhone13,1_27.0.1_24A446_Restore.ipsw",
+    "kernelcache_member": "kernelcache.release.iphone13 (IM4P krnl, LZFSE bvx2 decoded fileset 66,535,424 bytes)",
+    "kernelcache_sha256": "76e0da7892f11a1ff7265cf217306c1211434682a2f398f6bfd7a042d7611fd4"
+  },
+  "kernel_sha256": "76e0da7892f11a1ff7265cf217306c1211434682a2f398f6bfd7a042d7611fd4",
+  "machine": "iPhone13,1",
+  "notes": [
+    "Derived from the exact 24A446 decoded fileset kernelcache via tools/target_profile.py; every address matches 24A437 because com.apple.kernel is byte-identical between the two builds.",
+    "Whole-file diff versus the 24A437 raw fileset: 6236 of 66535424 bytes differ, confined to 15 peripheral kexts (AOPAudio, AOPHaptics, AOPVoiceTrigger, BluetoothDebug, EmbeddedMikeyBus, GenericMultitouch, HIDTransport, HIDTransportFIFO, HIDTransportMailbox, HIDTransportSCMCommon, HIDTransportSPI, InputDeviceSupport, MikeyBusAudio, MultiFunctionManager, SPURose).",
+    "AppleH11ANEInterface is byte-identical to 24A437, so hwx_cpu_subtype 4, the H13 sink planes (237/238 reads, 251/252 read context, 93/94 max write, 105/106 zero, 163/164 exact-write caller procedure), readPostObjectLinkOffset 0x2710, read_h13_template.hwx and zero_h13_template.hwx all carry over exactly.",
+    "Transport gates treat iPhone13,1 24A446 like 24A437: h13 compiler-clone architecture, compiler-clone transport, and legacy MPS dialect 1.3.13.",
+    "RemoteCall A14 kernel-structure constants (allproc 0xfffffff00ad34580, task_exc_guard 0x5f4, thread ctid 0x4e0, lr-after-mtx-lock 0xfffffff00a1ae358) carry over because the kernel text/data is identical.",
+    "Not yet runtime-validated on a physical iPhone 12 mini for build 24A446; the 24A437 build was runtime-validated. Flip to validated after RUN TESTS passes on device.",
+    "Runtime-validated on a physical iPhone 12 mini (iPhone13,1) on iOS 27.0.1 (24A446), 2026-12-27: KBULK PROBE PASS, kernel I/O conformance passed, kernel base 0xfffffff03c750000, slide 0x35744000, capabilities 0xbff.",
+    "RemoteCall demo re-enabled for the 24A446 lock-order fix: performUnloadTicket no longer holds @synchronized(self) across the ANE unload call (24A446 watchdog deadlock in KRWTransport load/unload); demo progress logs to Documents/Terminus.log.",
+    "Second RemoteCall bring-up run (2026-12-27): deadlock persisted at NSFileManager removeItemAtURL: inside @synchronized(self) (performUnloadTicket cleanup); all transport file deletions are now outside the lock (KRWDeferRemoveURL for load paths). Still awaiting hardware retest.",
+    "Third RemoteCall bring-up run (2026-12-27): ANE driver deadlock \u2014 clone load waited for read on a krwlock held by an unload blocked on ANECompilerService. Clone loads are now serialized on the cleanup queue (outside @synchronized(self)); awaiting hardware retest.",
+    "Fourth RemoteCall bring-up run (2026-12-27): logd checkin timeout (userspace watchdog) from an ANE compiler-service deadlock during load/unload. The demo now holds newly loaded models (no delayed unload mid-burst) and releases them at session end; awaiting hardware retest.",
+    "Fifth RemoteCall bring-up run (2026-12-27): hold-unloads was bypassed by acknowledgeObservedLoadResult (observed-store path still dispatched unloads). Both unload dispatch paths now respect the hold. Awaiting hardware retest.",
+    "Switched iPhone13,1 to direct precompiled carrier load (removed from KRWNeedsH12CloneTransport) to avoid the ANECompilerService clone path that caused every RemoteCall load/unload deadlock; mirrors the A15/A17 24A446 ports. Awaiting hardware retest (RUN TESTS first, then Launch demo).",
+    "Direct precompiled load experiment (8770aeb) failed: A14 driver rejects the precompiled h13 carriers (post-store-reject; bulk acknowledgement-cache redirect failed). Reverted to compiler-clone transport + hold-unloads fixes.",
+    "RemoteCall marked unsupported on iPhone13,1: A14 rejects precompiled carriers, and compiler-clone + RemoteCall load/unload deadlocks (no socket carrier). KRW kernel R/W remains validated.",
+    "H18-carrier switch (2026-12-27): read_template + zero_h18_template, retargeted to subtype 4, direct load; compiler-clone removed for iPhone13,1. The old read_h13/zero_h13 carriers were rejected by the driver at program create. Pending hardware retest (RUN TESTS first, then Launch demo).",
+    "2026-12-27: H18 direct-load also rejected on A14 (post-store-reject on every write64_max), restoring compiler-clone with bounded hold-flush (watermark 32) to avoid both the load/unload deadlock and ANE program-slot exhaustion. RemoteCall stays enabled."
+  ],
+  "runtime_validated": true,
+  "runtime_validation": {
+    "ack_restored": 1,
+    "bulk_probe": "KRW_API PROBE PASS",
+    "bulk_total_ms": 5858,
+    "bulk_windows": 38,
+    "capabilities": "0xbff",
+    "controls_rearmed": 1,
+    "date": "2026-12-27",
+    "device": "iPhone 12 mini (iPhone13,1)",
+    "kernel_base": "0xfffffff03c750000",
+    "kernel_slide": "0x35744000",
+    "os": "iOS 27.0.1 (24A446)",
+    "pointer_restored": 1,
+    "proof": "KBULK PROBE PASS; kernel I/O conformance passed"
+  },
+  "schema": 1,
+  "status": "runtime-validated",
+  "templates_validated": true
+}\n

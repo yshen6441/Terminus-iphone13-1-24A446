@@ -422,8 +422,18 @@ int krw_kmax64(uint64_t address, uint64_t value) {
             return SetError(KRWStatusNotReady, @"kmax64 before krw_init");
         }
         if ([gContext supportsStableSocketCarrier]) {
-            return SetError(KRWStatusInvalidArgument,
-                @"atomic kmax64 is unavailable after ANE stops");
+            // Socket carrier path: ANE is stopped, so a max store is done as
+            // an explicit read-compare-write through the 8-byte socket chunks.
+            // The target owners (threads parked in our exception session) are
+            // quiescent while these fields are raised.
+            uint64_t old = 0;
+            int readStatus = krw_kreadbuf(address, &old, sizeof(old));
+            if (readStatus != KRWStatusOK) return readStatus;
+            if (value <= old) {
+                gLastError = @"";
+                return KRWStatusOK;
+            }
+            return krw_kwritebuf(address, &value, sizeof(value));
         }
         NSError *error = nil;
         if (![gContext write64MaxAtAddress:address value:value
@@ -506,6 +516,7 @@ int krw_kwrite64_exact(uint64_t address, uint64_t value) {
         [lock unlock];
     }
 }
+
 
 int krw_transport_quiesce(uint32_t timeout_ms) {
     NSRecursiveLock *lock = GlobalLock();
