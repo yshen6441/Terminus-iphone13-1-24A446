@@ -3593,10 +3593,20 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         // of the stable HOST_VM_INFO64 snapshot, rather than relying on an
         // unobservable write into the forged context.
         uint32_t gateCount = Read32(relayBefore, 0x70);
+        // Diagnostic: dump the zero 32-bit words of the relay so the correct
+        // naturally-zero admission slot can be identified on this build
+        // (+0x70 is the live swapins counter on 24A446, not zero).
+        NSMutableArray<NSString *> *zeroWords = [NSMutableArray array];
+        for (NSUInteger off = 0; off + 4 <= relayBefore.length; off += 4) {
+            if (Read32(relayBefore, off) == 0) {
+                [zeroWords addObject:[NSString stringWithFormat:@"0x%lx",
+                    (unsigned long)off]];
+            }
+        }
         [self emit:[NSString stringWithFormat:
-            @"H12_COUNT relay=%@ aux=%@ count=0x%08x accepted=%d",
+            @"H12_COUNT relay=%@ aux=%@ count=0x%08x accepted=%d zero_words=[%@]",
             Hex64(relay), Hex64(relay + 0x28), gateCount,
-            gateCount <= 0x100]];
+            gateCount <= 0x100, [zeroWords componentsJoinedByString:@","]]];
         if (gateCount > 0x100) {
             NSError *ignored = nil;
             if (!_readPrimeOnly) {
