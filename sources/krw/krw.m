@@ -4806,8 +4806,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     __block NSUInteger reads = 0;
     BOOL (^readWord)(uint64_t, uint64_t *, NSString *) =
         ^BOOL(uint64_t address, uint64_t *value, NSString *label) {
-            if (reads >= 64) {
-                failure = @"socket carrier setup reached its 64-read limit";
+            if (reads >= 256) {
+                failure = @"socket carrier setup reached its 256-read limit";
                 return NO;
             }
             if (![self bulkReadAtAddress:address output:value
@@ -4977,6 +4977,20 @@ static void KSLideLogToContext(void *opaque, const char *message) {
             if (!readPointer(procRO + 0x10, &task, @"app task")) break;
             [self emit:[NSString stringWithFormat:
                 @"PT_DIAG task=%@", Hex64(task)]];
+            {
+                NSMutableArray<NSString *> *hits = [NSMutableArray array];
+                for (uint64_t off = 0; off < 0x200; off += 8) {
+                    uint64_t v = 0;
+                    if (!readWord(task + off, &v, @"task scan")) break;
+                    if (IsSocketPreflightPointer(v)) {
+                        [hits addObject:[NSString stringWithFormat:
+                            @"0x%llx=%@", (unsigned long long)off, Hex64(v)]];
+                    }
+                }
+                [self emit:[NSString stringWithFormat:
+                    @"TASKSCAN hits=[%@]",
+                    [hits componentsJoinedByString:@", "]]];
+            }
             if (!readPointer(task + 0x1b0, &map, @"app map")) break;
             [self emit:[NSString stringWithFormat:
                 @"PT_DIAG map=%@", Hex64(map)]];
