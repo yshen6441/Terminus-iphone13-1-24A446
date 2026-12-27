@@ -226,6 +226,19 @@ static const KRWSocketTarget kSocketTargets[] = {
     {"iphone12,8-24B156", 0xfffffff00acff058ULL,
      0xfffffff007c631b8ULL, 0xfffffff007c631c0ULL,
      0xfffffff00acc0038ULL},
+    // A14 / iPhone13,1 / 24A446, recovered from the exact fileset kernelcache
+    // via cross-build matching against the 24B156 targets:
+    //   pidHashDescriptor 0xfffffff00ad73298: PID-hash insert path at
+    //     0xfffffff00a66f3c0 (mixer 0x7feb352d / 0x846ca68b), adrp +0x298.
+    //   apertureCount/Table 0xfffffff007c53540 / 0xfffffff007c53548: the
+    //     phystokv range walk at 0xfffffff00a9e1d40 (ldr w[+0x10] +
+    //     add lsl#14 + ldur [-8] + movk 0xc8a2 + 24-byte stride), adrp +0x540
+    //     and +0x548.
+    //   socketDebug: still being derived (the 24B156 socket-init reference
+    //     adrp + add #0x38 has a different shape on this build); left zero
+    //     for now so setup fails cleanly rather than mis-detecting.
+    {"iphone13,1-24A446", 0xfffffff00ad73298ULL,
+     0xfffffff007c53540ULL, 0xfffffff007c53548ULL, 0x0ULL},
 };
 
 static const KRWSocketTarget *SocketTargetForProfile(
