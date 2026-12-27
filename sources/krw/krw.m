@@ -4996,6 +4996,20 @@ static void KSLideLogToContext(void *opaque, const char *message) {
             if (!readPointer(task + 0x90, &map, @"app map")) break;
             [self emit:[NSString stringWithFormat:
                 @"PT_DIAG map=%@", Hex64(map)]];
+            {
+                NSMutableArray<NSString *> *mhits = [NSMutableArray array];
+                for (uint64_t off = 0; off < 0x100; off += 8) {
+                    uint64_t v = 0;
+                    if (!readWord(map + off, &v, @"map scan")) break;
+                    if (IsSocketPreflightPointer(v)) {
+                        [mhits addObject:[NSString stringWithFormat:
+                            @"0x%llx=%@", (unsigned long long)off, Hex64(v)]];
+                    }
+                }
+                [self emit:[NSString stringWithFormat:
+                    @"MAPSCAN hits=[%@]",
+                    [mhits componentsJoinedByString:@", "]]];
+            }
             if (!readPointer(map + 0x58, &pmap, @"app pmap")) break;
             [self emit:[NSString stringWithFormat:
                 @"PT_DIAG pmap=%@", Hex64(pmap)]];
