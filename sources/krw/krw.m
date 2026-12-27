@@ -4914,8 +4914,13 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                 break;
             }
             uint64_t mask = UINT64_MAX >> shift;
+            // A14's proc_find restores the table's high byte with
+            // `orr x9, x9, #0xff000000000000` (bits 48..55), not the
+            // 0x00ff000000000000 (bits 40..47) the 42-bit-VA Duo layout
+            // uses. Matching the 39-bit-VA immediate keeps the hash table
+            // pointer canonical on iPhone13,1.
             uint64_t hashTable =
-                descriptor | UINT64_C(0x00ff000000000000);
+                descriptor | UINT64_C(0xff000000000000);
             uint64_t index = SocketPIDHash((uint32_t)getpid()) & mask;
             if (mask < 7 || mask > UINT32_MAX ||
                 (mask & (mask + 1)) != 0 ||
