@@ -4977,7 +4977,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
             if (!readPointer(procRO + 0x10, &task, @"app task")) break;
             [self emit:[NSString stringWithFormat:
                 @"PT_DIAG task=%@", Hex64(task)]];
-            if (!readPointer(task + 0x28, &map, @"app map")) break;
+            if (!readPointer(task + 0x1b0, &map, @"app map")) break;
             [self emit:[NSString stringWithFormat:
                 @"PT_DIAG map=%@", Hex64(map)]];
             if (!readPointer(map + 0x58, &pmap, @"app pmap")) break;
