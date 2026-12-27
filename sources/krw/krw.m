@@ -4968,12 +4968,22 @@ static void KSLideLogToContext(void *opaque, const char *message) {
             }
             uint64_t procRO = 0, task = 0, map = 0, pmap = 0;
             uint64_t rootVA = 0, rootPA = 0;
+            [self emit:[NSString stringWithFormat:
+                @"PT_DIAG selfProc=%@", Hex64(selfProc)]];
             if (!readPointer(selfProc + 0x18, &procRO,
-                             @"process read-only data") ||
-                !readPointer(procRO + 0x8, &task, @"app task") ||
-                !readPointer(task + 0x28, &map, @"app map") ||
-                !readPointer(map + 0x58, &pmap, @"app pmap") ||
-                !readWord(pmap, &rootVA, @"app page-table root") ||
+                             @"process read-only data")) break;
+            [self emit:[NSString stringWithFormat:
+                @"PT_DIAG procRO=%@", Hex64(procRO)]];
+            if (!readPointer(procRO + 0x8, &task, @"app task")) break;
+            [self emit:[NSString stringWithFormat:
+                @"PT_DIAG task=%@", Hex64(task)]];
+            if (!readPointer(task + 0x28, &map, @"app map")) break;
+            [self emit:[NSString stringWithFormat:
+                @"PT_DIAG map=%@", Hex64(map)]];
+            if (!readPointer(map + 0x58, &pmap, @"app pmap")) break;
+            [self emit:[NSString stringWithFormat:
+                @"PT_DIAG pmap=%@", Hex64(pmap)]];
+            if (!readWord(pmap, &rootVA, @"app page-table root") ||
                 !readWord(pmap + 8, &rootPA,
                           @"app physical page-table root")) break;
             rootVA = SocketPreflightPointer(rootVA);
