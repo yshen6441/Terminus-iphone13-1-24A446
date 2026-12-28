@@ -187,6 +187,10 @@ static NSString *SystemValue(const char *name)
         int rc = apn_enable_run(^(NSString *line) {
             [self appendLog:line];
         });
+        // Tear the socket carrier down before returning; leaving it installed
+        // makes the kernel panic in sbflush when this app is later killed.
+        int deinitStatus = krw_deinit();
+        [self append:[NSString stringWithFormat:@"krw_deinit status=%d", deinitStatus]];
         if (rc == 0) {
             [self appendStage:@"SUCCESS"];
             [self append:@"APN 设置已开启。请重启手机后在 设置 -> 蜂窝网络 中查看。"];

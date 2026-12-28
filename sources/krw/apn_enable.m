@@ -513,6 +513,16 @@ static BOOL APNPatchPlistFile(NSString *path, void (^ _Nullable logger)(NSString
                 @"CustomerServicePhoneNumber",
                 @"OTASoftwareUpdate",
                 @"CarrierBookmarks",
+                @"RoamingVoicemailPilotNumber",
+                @"CellularDataUsage",
+                @"ShowDialAssist",
+                @"VisualVoicemailServiceName",
+                @"SMSSettings",
+                @"MMS",
+                @"PushSettings",
+                @"VoicemailPilotNumber",
+                @"DerPriFileName",
+                @"CarrierEntitlements",
             ];
             NSMutableArray<NSString *> *removed = [NSMutableArray array];
             for (NSString *key in optional) {
