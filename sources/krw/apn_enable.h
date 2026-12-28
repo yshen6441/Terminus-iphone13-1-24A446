@@ -21,6 +21,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// -1 otherwise.
 FOUNDATION_EXPORT int apn_enable_run(void (^ _Nullable logger)(NSString *line));
 FOUNDATION_EXPORT int apn_sandbox_escape(void (^ _Nullable logger)(NSString *line));
+/// When enabled, patched carrier plists also switch the default data APN to
+/// ctwap with the China Telecom WAP proxy 10.0.0.200:80.
+FOUNDATION_EXPORT void apn_set_ctwap_preset(BOOL enabled);
+/// Escalate this process's effective uid to 0 through kernel R/W so the
+/// system reboot() call is permitted. Call while the KRW session is active.
+FOUNDATION_EXPORT int apn_prepare_reboot(void);
 
 NS_ASSUME_NONNULL_END
 

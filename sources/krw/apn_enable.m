@@ -14,6 +14,7 @@
 static uint64_t gAPNSlide = 0;
 static uint64_t gAPNProc = 0;
 static int gAPNEscaped = 0;
+static int gAPNCtwapPreset = 0;
 
 // iPhone13,1 / 24A446 kernel static addresses
 static const uint64_t kAPNAllprocStatic = 0xfffffff00ad34580ULL; // allproc
@@ -428,6 +429,52 @@ static NSData *APNPadBinaryPlist(NSData *in, NSUInteger target)
     return out;
 }
 
+static void APNApplyCtwapPreset(NSMutableDictionary *dict,
+                                  void (^ _Nullable logger)(NSString *),
+                                  NSString *name)
+{
+    id apns = dict[@"apns"];
+    if (![apns isKindOfClass:NSArray.class]) return;
+    int changed = 0;
+    for (id item in (NSArray *)apns) {
+        if (![item isKindOfClass:NSDictionary.class]) continue;
+        NSArray *configs = item[@"configuration"];
+        if ([configs isKindOfClass:NSArray.class]) {
+            for (id conf in configs) {
+                if (![conf isKindOfClass:NSMutableDictionary.class]) continue;
+                NSMutableDictionary *m = conf;
+                NSNumber *tm = m[@"type-mask"];
+                if ([tm isKindOfClass:NSNumber.class] &&
+                    (tm.unsignedLongLongValue & 1) == 0) continue;
+                m[@"apn"] = @"ctwap";
+                m[@"username"] = @"ctwap@mycdma.cn";
+                m[@"password"] = @"vnet.mobi";
+                m[@"Proxy"] = @"10.0.0.200:80";
+                m[@"ProxyServer"] = @"10.0.0.200";
+                m[@"ProxyPort"] = @80;
+                changed++;
+            }
+        } else if ([item isKindOfClass:NSMutableDictionary.class]) {
+            NSMutableDictionary *m = (NSMutableDictionary *)item;
+            NSNumber *tm = m[@"type-mask"];
+            if (![tm isKindOfClass:NSNumber.class] ||
+                (tm.unsignedLongLongValue & 1) != 0) {
+                m[@"apn"] = @"ctwap";
+                m[@"username"] = @"ctwap@mycdma.cn";
+                m[@"password"] = @"vnet.mobi";
+                m[@"Proxy"] = @"10.0.0.200:80";
+                m[@"ProxyServer"] = @"10.0.0.200";
+                m[@"ProxyPort"] = @80;
+                changed++;
+            }
+        }
+    }
+    if (changed) {
+        APNLog(logger, @"%@: ctwap preset applied to %d APN entries",
+               name, changed);
+    }
+}
+
 static BOOL APNPatchPlistFile(NSString *path, void (^ _Nullable logger)(NSString *))
 {
     NSFileManager *fm = NSFileManager.defaultManager;
@@ -497,6 +544,7 @@ static BOOL APNPatchPlistFile(NSString *path, void (^ _Nullable logger)(NSString
         [dict removeObjectForKey:@"MyAccountURLTitle"];
         [dict removeObjectForKey:@"MyAccountURL"];
         [dict removeObjectForKey:@"CarrierBookmarks"];
+        if (gAPNCtwapPreset) APNApplyCtwapPreset(dict, logger, path.lastPathComponent);
 
         NSData *out = [NSPropertyListSerialization dataWithPropertyList:dict
             format:NSPropertyListBinaryFormat_v1_0 options:0 error:&err];
@@ -568,6 +616,48 @@ static BOOL APNPatchPlistFile(NSString *path, void (^ _Nullable logger)(NSString
         APNLog(logger, @"exception on %@: %@", path.lastPathComponent, ex.description);
         return NO;
     }
+}
+
+void apn_set_ctwap_preset(BOOL enabled)
+{
+    gAPNCtwapPreset = enabled ? 1 : 0;
+}
+
+int apn_prepare_reboot(void (^ _Nullable logger)(NSString *line))
+{
+    if (!APNIsKernelPtr(gAPNProc)) {
+        APNLog(logger, @"prepare reboot: no self proc");
+        return -1;
+    }
+    uint64_t procRo = APNReadPtr(gAPNProc + APN_OFF_PROC_PROC_RO);
+    uint64_t ucred = APNIsKernelPtr(procRo) ?
+        APNReadPtr(procRo + APN_OFF_PROC_RO_UCRED) : 0;
+    if (!APNIsKernelPtr(ucred)) {
+        APNLog(logger, @"prepare reboot: ucred invalid");
+        return -1;
+    }
+    uint32_t before[8] = {0};
+    if (krw_kreadbuf(ucred, before, sizeof(before)) != KRWStatusOK) {
+        APNLog(logger, @"prepare reboot: ucred read failed");
+        return -1;
+    }
+    APNLog(logger, @"ucred %#llx: ref=%u uid=%u gid=%u ruid=%u rgid=%u svuid=%u svgid=%u ngroups=%u",
+           ucred, before[0], before[1], before[2], before[3], before[4],
+           before[5], before[6], before[7]);
+    // struct ucred: cr_ref(0x0, u32), cr_uid(0x4), cr_gid(0x8), cr_ruid(0xc),
+    // cr_rgid(0x10), cr_svuid(0x14), cr_svgid(0x18), cr_ngroups(0x1c).
+    for (int off = 4; off <= 0x18; off += 4) {
+        uint32_t zero = 0;
+        if (krw_kwritebuf(ucred + (uint64_t)off, &zero, 4) != KRWStatusOK) {
+            APNLog(logger, @"prepare reboot: uid write failed at %d", off);
+            return -1;
+        }
+    }
+    uint32_t after[8] = {0};
+    krw_kreadbuf(ucred, after, sizeof(after));
+    APNLog(logger, @"prepare reboot: uid now=%u gid=%u ruid=%u rgid=%u svuid=%u svgid=%u",
+           after[1], after[2], after[3], after[4], after[5], after[6]);
+    return 0;
 }
 
 int apn_enable_run(void (^ _Nullable logger)(NSString *line))

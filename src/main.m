@@ -3,6 +3,8 @@
 
 #import <UIKit/UIKit.h>
 #import <sys/sysctl.h>
+#import <errno.h>
+#import <string.h>
 
 static NSString *SystemValue(const char *name)
 {
@@ -20,6 +22,8 @@ static NSString *SystemValue(const char *name)
 @interface APNViewController : UIViewController
 @property(nonatomic) UITextView *output;
 @property(nonatomic) UIButton *goButton;
+@property(nonatomic) UIButton *ctwapButton;
+@property(nonatomic) UIButton *rebootButton;
 @property(nonatomic) NSMutableArray<NSString *> *pendingLogs;
 @property(nonatomic) BOOL logFlushPending;
 @property(nonatomic) BOOL running;
@@ -71,21 +75,53 @@ static NSString *SystemValue(const char *name)
     [self.goButton addTarget:self action:@selector(runAPN)
              forControlEvents:UIControlEventTouchUpInside];
 
+    self.ctwapButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.ctwapButton.translatesAutoresizingMaskIntoConstraints = NO;
+    self.ctwapButton.backgroundColor = UIColor.whiteColor;
+    self.ctwapButton.tintColor = UIColor.blackColor;
+    self.ctwapButton.titleLabel.font = [UIFont monospacedSystemFontOfSize:13
+                                                                weight:UIFontWeightSemibold];
+    [self.ctwapButton setTitle:@"ctwap + 代理 10.0.0.200:80"
+             forState:UIControlStateNormal];
+    [self.ctwapButton addTarget:self action:@selector(runCtwap)
+              forControlEvents:UIControlEventTouchUpInside];
+
+    self.rebootButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.rebootButton.translatesAutoresizingMaskIntoConstraints = NO;
+    self.rebootButton.backgroundColor = UIColor.whiteColor;
+    self.rebootButton.tintColor = UIColor.redColor;
+    self.rebootButton.titleLabel.font = [UIFont monospacedSystemFontOfSize:14
+                                                                weight:UIFontWeightSemibold];
+    [self.rebootButton setTitle:@"重启系统" forState:UIControlStateNormal];
+    [self.rebootButton addTarget:self action:@selector(rebootSystem)
+               forControlEvents:UIControlEventTouchUpInside];
+
+    UIStackView *buttons = [[UIStackView alloc]
+        initWithArrangedSubviews:@[self.goButton, self.ctwapButton,
+                                   self.rebootButton]];
+    buttons.translatesAutoresizingMaskIntoConstraints = NO;
+    buttons.axis = UILayoutConstraintAxisVertical;
+    buttons.spacing = 8;
+    buttons.distribution = UIStackViewDistributionFill;
+
     [self.view addSubview:self.output];
-    [self.view addSubview:self.goButton];
+    [self.view addSubview:buttons];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    NSLayoutConstraint *h1 = [self.goButton.heightAnchor constraintEqualToConstant:44];
+    NSLayoutConstraint *h2 = [self.ctwapButton.heightAnchor constraintEqualToConstant:44];
+    NSLayoutConstraint *h3 = [self.rebootButton.heightAnchor constraintEqualToConstant:44];
     [NSLayoutConstraint activateConstraints:@[
         [self.output.topAnchor constraintEqualToAnchor:safe.topAnchor],
         [self.output.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor
                                                   constant:12],
         [self.output.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor
                                                    constant:-12],
-        [self.output.bottomAnchor constraintEqualToAnchor:self.goButton.topAnchor],
-        [self.goButton.leadingAnchor constraintEqualToAnchor:self.output.leadingAnchor],
-        [self.goButton.trailingAnchor constraintEqualToAnchor:self.output.trailingAnchor],
-        [self.goButton.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor
-                                                    constant:-10],
-        [self.goButton.heightAnchor constraintEqualToConstant:44],
+        [self.output.bottomAnchor constraintEqualToAnchor:buttons.topAnchor],
+        [buttons.leadingAnchor constraintEqualToAnchor:self.output.leadingAnchor],
+        [buttons.trailingAnchor constraintEqualToAnchor:self.output.trailingAnchor],
+        [buttons.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor
+                                             constant:-10],
+        h1, h2, h3,
     ]];
 }
 
@@ -153,9 +189,20 @@ static NSString *SystemValue(const char *name)
 
 - (void)runAPN
 {
+    [self runAPNWithPreset:NO];
+}
+
+- (void)runCtwap
+{
+    [self runAPNWithPreset:YES];
+}
+
+- (void)runAPNWithPreset:(BOOL)ctwapPreset
+{
     if (self.running) return;
     self.running = YES;
     self.goButton.enabled = NO;
+    self.ctwapButton.enabled = NO;
     [self.goButton setTitle:@"运行中..." forState:UIControlStateNormal];
     self.output.text = self.headerText;
     [self appendStage:@"1/2  Initialize kernel R/W"];
@@ -184,9 +231,18 @@ static NSString *SystemValue(const char *name)
             info.kernelSlide, info.kernelBase]];
 
         [self appendStage:@"2/2  Enable APN settings"];
+        apn_set_ctwap_preset(ctwapPreset);
         int rc = apn_enable_run(^(NSString *line) {
             [self appendLog:line];
         });
+        if (rc == 0) {
+            // Raise this process's ucred uid to 0 while KRW is still live so
+            // the reboot() syscall is allowed from the reboot button below.
+            int pr = apn_prepare_reboot(^(NSString *line) {
+                [self appendLog:line];
+            });
+            [self append:[NSString stringWithFormat:@"prepare reboot=%d", pr]];
+        }
         // Tear the socket carrier down before returning; leaving it installed
         // makes the kernel panic in sbflush when this app is later killed.
         int deinitStatus = krw_deinit();
@@ -201,8 +257,24 @@ static NSString *SystemValue(const char *name)
                 krw_last_error() ?: @"see log above"]];
         }
         self.running = NO;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.ctwapButton.enabled = YES;
+        });
         [self setButton:(rc == 0 ? @"已完成，重启生效" : @"重试")
                 enabled:(rc != 0)];
+    });
+}
+
+- (void)rebootSystem
+{
+    if (self.running) return;
+    [self append:@"正在重启系统..."];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 400 * NSEC_PER_MSEC),
+                   dispatch_get_main_queue(), ^{
+        extern int reboot(int);
+        int r = reboot(0);
+        [self append:[NSString stringWithFormat:
+            @"reboot() 返回 %d errno=%d (%s)", r, errno, strerror(errno)]];
     });
 }
 
