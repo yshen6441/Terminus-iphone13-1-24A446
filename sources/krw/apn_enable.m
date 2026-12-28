@@ -418,19 +418,80 @@ static BOOL APNDirectWriteFile(NSString *path, NSData *data,
     return NO;
 }
 
-// Pad a binary plist to an exact file size by inserting zero bytes between
-// the offset table and the 32-byte trailer (trailer stays at the end of the
-// file, offsetTableOffset is relative to the start and still valid; the
-// padding is simply unreferenced).
-static NSData *APNPadBinaryPlist(NSData *in, NSUInteger size)
+// Pad a binary plist to an exact file size WITHOUT leaving garbage before the
+// trailer (CoreFoundation rejects a binary plist whose trailer does not sit
+// exactly at the end of offset table). Instead add one unreferenced dummy
+// ASCII-string object before the offset table, append its offset-table entry,
+// and update the trailer (numObjects + 1, offsetTableOffset + objSize).
+static uint64_t APNReadBE(const uint8_t *p, size_t n)
 {
-    if (!in || in.length < 32 || in.length > size) return nil;
-    if (in.length == size) return in;
-    NSMutableData *out = [NSMutableData dataWithLength:size];
+    uint64_t v = 0;
+    for (size_t i = 0; i < n; i++) v = (v << 8) | p[i];
+    return v;
+}
+
+static void APNWriteBE(uint8_t *p, uint64_t v, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        p[n - 1 - i] = (uint8_t)(v >> (8 * i));
+    }
+}
+
+static NSData *APNPadBinaryPlist(NSData *in, NSUInteger target)
+{
+    if (!in || in.length < 40 || in.length > target) return nil;
+    if (in.length == target) return in;
+    const uint8_t *b = in.bytes;
+    const uint8_t *tr = b + in.length - 32;
+    uint8_t offIntSize = tr[6], objRefSize = tr[7];
+    if (offIntSize < 1 || offIntSize > 8 || objRefSize < 1 || objRefSize > 8)
+        return nil;
+    uint64_t numObjects = APNReadBE(tr + 8, 8);
+    uint64_t offTableOff = APNReadBE(tr + 24, 8);
+    if (offTableOff + numObjects * offIntSize + 32 != in.length) return nil;
+    NSUInteger delta = target - in.length;
+    if (delta < (NSUInteger)offIntSize + 1) return nil;
+    NSUInteger objSize = delta - offIntSize;
+    if (offIntSize < 8 &&
+        (offTableOff + objSize) >= (1ULL << (8 * offIntSize))) return nil;
+
+    NSMutableData *dummy = [NSMutableData dataWithLength:objSize];
+    uint8_t *db = dummy.mutableBytes;
+    BOOL built = NO;
+    if (objSize <= 15) {
+        // inline ASCII string: marker 0x50|count, then count bytes
+        db[0] = (uint8_t)(0x50 | (objSize - 1));
+        memset(db + 1, 'A', objSize - 1);
+        built = YES;
+    } else {
+        static const int ks[4] = {1, 2, 4, 8};
+        static const int marks[4] = {0, 1, 2, 3};
+        for (int i = 0; i < 4 && !built; i++) {
+            int k = ks[i];
+            if (objSize < (NSUInteger)(2 + k)) continue;
+            NSUInteger cnt = objSize - 2 - k;
+            if (k < 8 && cnt >= (1ULL << (8 * k))) continue;
+            db[0] = 0x5F;
+            db[1] = (uint8_t)(0x10 | marks[i]);
+            APNWriteBE(db + 2, cnt, k);
+            memset(db + 2 + k, 'A', cnt);
+            built = YES;
+        }
+    }
+    if (!built) return nil;
+
+    NSMutableData *out = [NSMutableData dataWithLength:target];
     if (!out) return nil;
-    memcpy(out.mutableBytes, in.bytes, in.length - 32);
-    memcpy((uint8_t *)out.mutableBytes + size - 32,
-           (const uint8_t *)in.bytes + in.length - 32, 32);
+    uint8_t *o = out.mutableBytes;
+    memcpy(o, b, offTableOff);
+    memcpy(o + offTableOff, db, objSize);
+    memcpy(o + offTableOff + objSize, b + offTableOff,
+           numObjects * offIntSize);
+    APNWriteBE(o + offTableOff + objSize + numObjects * offIntSize,
+               offTableOff, offIntSize);
+    memcpy(o + target - 32, tr, 32);
+    APNWriteBE(o + target - 32 + 8, numObjects + 1, 8);
+    APNWriteBE(o + target - 32 + 24, offTableOff + objSize, 8);
     return out;
 }
 
@@ -463,8 +524,30 @@ static BOOL APNPatchPlistFile(NSString *path, void (^ _Nullable logger)(NSString
         id obj = [NSPropertyListSerialization propertyListWithData:data
             options:NSPropertyListMutableContainersAndLeaves format:&origFmt error:&err];
         if (![obj isKindOfClass:NSDictionary.class]) {
-            APNLog(logger, @"not a plist dictionary, skipped: %@", path.lastPathComponent);
-            return NO;
+            // A previous attempt may have written an invalid (padded) plist.
+            // Fall back to the original copy dumped in Documents before any edit.
+            NSString *docsDir = [NSSearchPathForDirectoriesInDomains(
+                NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
+            NSString *origPath = docsDir ? [docsDir stringByAppendingPathComponent:
+                [@"orig_" stringByAppendingString:path.lastPathComponent]] : nil;
+            NSData *origData = origPath ? [NSData dataWithContentsOfFile:origPath] : nil;
+            NSPropertyListFormat origFmt2 = 0;
+            id origObj = origData ? [NSPropertyListSerialization
+                propertyListWithData:origData
+                options:NSPropertyListMutableContainersAndLeaves
+                format:&origFmt2 error:NULL] : nil;
+            if ([origObj isKindOfClass:NSDictionary.class]) {
+                APNLog(logger, @"%@: current plist unparseable, restoring from saved original (%@, %lu bytes)",
+                       path.lastPathComponent, origPath.lastPathComponent,
+                       (unsigned long)origData.length);
+                data = origData;
+                obj = origObj;
+                origFmt = origFmt2;
+            } else {
+                APNLog(logger, @"not a plist dictionary and no saved original, skipped: %@",
+                       path.lastPathComponent);
+                return NO;
+            }
         }
         NSMutableDictionary *dict = [obj isKindOfClass:NSMutableDictionary.class]
             ? obj : [obj mutableCopy];
