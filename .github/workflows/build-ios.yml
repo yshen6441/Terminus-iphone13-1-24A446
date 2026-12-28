@@ -1,4 +1,4 @@
-name: Build Terminus (iPhone13,1 / 24A446)
+name: Build APN Enabler (iPhone13,1 / 24A446)
 
 on:
   workflow_dispatch:
@@ -45,15 +45,15 @@ jobs:
           APP="$(find build/sym -maxdepth 2 -type d -name 'Terminus.app' | head -1)"
           test -n "$APP"
           file "$APP/Terminus"
-          rm -rf Payload Terminus-iphone13,1-24A446-unsigned.ipa
+          rm -rf Payload APNEnabler-iphone13,1-24A446-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP" Payload/
           cp kernelcache.iphone13,1-24A446 Payload/Terminus.app/kernelcache.iphone13,1-24A446
-          zip -qry Terminus-iphone13,1-24A446-unsigned.ipa Payload
-          unzip -l Terminus-iphone13,1-24A446-unsigned.ipa | head -20
+          zip -qry APNEnabler-iphone13,1-24A446-unsigned.ipa Payload
+          unzip -l APNEnabler-iphone13,1-24A446-unsigned.ipa | head -20
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: Terminus-iphone13,1-24A446-unsigned-ipa
-          path: Terminus-iphone13,1-24A446-unsigned.ipa
+          name: APNEnabler-iphone13,1-24A446-unsigned-ipa
+          path: APNEnabler-iphone13,1-24A446-unsigned.ipa

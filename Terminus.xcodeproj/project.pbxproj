@@ -23,6 +23,7 @@
 		A91000000000000000000011 /* photo_2026-12-24_15-06-38 copy.png in Resources */ = {isa = PBXBuildFile; fileRef = A91000000000000000000012 /* photo_2026-12-24_15-06-38 copy.png */; };
 		A92000000000000000000001 /* overlay_photo.png in Resources */ = {isa = PBXBuildFile; fileRef = A92000000000000000000002 /* overlay_photo.png */; };
 		A1000000000000000000000E /* krw_api.m in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000016 /* krw_api.m */; };
+		A1000000000000000000007A /* apn_enable.m in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000007A /* apn_enable.m */; };
 		A1000000000000000000000F /* libkrw_conformance.m in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000019 /* libkrw_conformance.m */; };
 		A1000000000000000000001D /* zero_h12_template.hwx in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002E /* zero_h12_template.hwx */; };
 		A1000000000000000000001E /* read_h12_template.hwx in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002F /* read_h12_template.hwx */; };
@@ -62,6 +63,7 @@
 		A91000000000000000000012 /* photo_2026-12-24_15-06-38 copy.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "photo_2026-12-24_15-06-38 copy.png"; sourceTree = "<group>"; };
 		A92000000000000000000002 /* overlay_photo.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = overlay_photo.png; sourceTree = "<group>"; };
 		A20000000000000000000016 /* krw_api.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = krw_api.m; sourceTree = "<group>"; };
+		A2000000000000000000007A /* apn_enable.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = apn_enable.m; sourceTree = "<group>"; };
 		A20000000000000000000017 /* krw_internal.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = krw_internal.h; sourceTree = "<group>"; };
 		A20000000000000000000018 /* libkrw_conformance.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = libkrw_conformance.h; sourceTree = "<group>"; };
 		A20000000000000000000019 /* libkrw_conformance.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = libkrw_conformance.m; sourceTree = "<group>"; };
@@ -137,6 +139,7 @@
 				A20000000000000000000031 /* hwx_layout.h */,
 				A20000000000000000000032 /* hwx_layout.m */,
 				A20000000000000000000016 /* krw_api.m */,
+				A2000000000000000000007A /* apn_enable.m */,
 				A20000000000000000000018 /* libkrw_conformance.h */,
 				A20000000000000000000019 /* libkrw_conformance.m */,
 				A20000000000000000000010 /* target_profile.h */,
@@ -295,6 +298,7 @@
 				A10000000000000000000002 /* krw.m in Sources */,
 				A10000000000000000000020 /* hwx_layout.m in Sources */,
 				A1000000000000000000000E /* krw_api.m in Sources */,
+				A1000000000000000000007A /* apn_enable.m in Sources */,
 				A1000000000000000000000F /* libkrw_conformance.m in Sources */,
 				A10000000000000000000003 /* transport.m in Sources */,
 				A10000000000000000000022 /* kaslr_slide.c in Sources */,

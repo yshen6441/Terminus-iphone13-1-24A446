@@ -1,6 +1,5 @@
 #import "krw.h"
-#import "../demo/app/rc_compat.h"
-#import "../demo/app/remotecall.h"
+#import "apn_enable.h"
 
 #import <UIKit/UIKit.h>
 #import <sys/sysctl.h>
@@ -11,7 +10,6 @@ static NSString *SystemValue(const char *name)
     if (sysctlbyname(name, NULL, &size, NULL, 0) != 0 || size < 2) {
         return @"?";
     }
-
     NSMutableData *data = [NSMutableData dataWithLength:size];
     if (sysctlbyname(name, data.mutableBytes, &size, NULL, 0) != 0) {
         return @"?";
@@ -19,23 +17,21 @@ static NSString *SystemValue(const char *name)
     return [NSString stringWithUTF8String:data.bytes] ?: @"?";
 }
 
-@interface TerminusViewController : UIViewController
+@interface APNViewController : UIViewController
 @property(nonatomic) UITextView *output;
-@property(nonatomic) UIButton *runButton;
-@property(nonatomic) UIButton *demoButton;
+@property(nonatomic) UIButton *goButton;
 @property(nonatomic) NSMutableArray<NSString *> *pendingLogs;
 @property(nonatomic) BOOL logFlushPending;
 @property(nonatomic) BOOL running;
-@property(nonatomic) BOOL autoStarted;
 @property(nonatomic, strong) NSFileHandle *fileLog;
 @end
 
-@implementation TerminusViewController
+@implementation APNViewController
 
 - (NSString *)headerText
 {
     return [NSString stringWithFormat:
-        @"Terminus\n%@ / %@\n\nTap RUN TESTS to initialize and verify kernel I/O.\n",
+        @"APN Enabler (iOS 27)\n%@ / %@\n\n按“一键开启 APN 设置”，完成后重启手机生效。\n",
         SystemValue("hw.machine"), SystemValue("kern.osversion")];
 }
 
@@ -54,9 +50,10 @@ static NSString *SystemValue(const char *name)
     self.output.alwaysBounceVertical = YES;
     self.output.text = self.headerText;
     self.pendingLogs = [NSMutableArray array];
+
     NSString *logPath = [[NSSearchPathForDirectoriesInDomains(
         NSDocumentDirectory, NSUserDomainMask, YES) firstObject]
-        stringByAppendingPathComponent:@"Terminus.log"];
+        stringByAppendingPathComponent:@"APN.log"];
     if (![NSFileManager.defaultManager fileExistsAtPath:logPath]) {
         [NSFileManager.defaultManager createFileAtPath:logPath contents:nil
                                              attributes:nil];
@@ -64,67 +61,32 @@ static NSString *SystemValue(const char *name)
     self.fileLog = [NSFileHandle fileHandleForWritingAtPath:logPath];
     [self.fileLog seekToEndOfFile];
 
-    self.runButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.runButton.translatesAutoresizingMaskIntoConstraints = NO;
-    self.runButton.backgroundColor = UIColor.whiteColor;
-    self.runButton.tintColor = UIColor.blackColor;
-    self.runButton.titleLabel.font = [UIFont monospacedSystemFontOfSize:14
-                                                               weight:UIFontWeightSemibold];
-    [self.runButton setTitle:@"RUN TESTS" forState:UIControlStateNormal];
-    [self.runButton addTarget:self action:@selector(run)
+    self.goButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.goButton.translatesAutoresizingMaskIntoConstraints = NO;
+    self.goButton.backgroundColor = UIColor.whiteColor;
+    self.goButton.tintColor = UIColor.blackColor;
+    self.goButton.titleLabel.font = [UIFont monospacedSystemFontOfSize:14
+                                                             weight:UIFontWeightSemibold];
+    [self.goButton setTitle:@"一键开启 APN 设置" forState:UIControlStateNormal];
+    [self.goButton addTarget:self action:@selector(runAPN)
              forControlEvents:UIControlEventTouchUpInside];
 
-    self.demoButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.demoButton.translatesAutoresizingMaskIntoConstraints = NO;
-    self.demoButton.backgroundColor = UIColor.whiteColor;
-    self.demoButton.tintColor = UIColor.blackColor;
-    self.demoButton.titleLabel.font = [UIFont monospacedSystemFontOfSize:14
-                                                                weight:UIFontWeightSemibold];
-    [self.demoButton setTitle:@"Launch demo" forState:UIControlStateNormal];
-    [self.demoButton addTarget:self action:@selector(launchDemo)
-              forControlEvents:UIControlEventTouchUpInside];
-    self.demoButton.hidden = YES;
-
-    UIStackView *buttons = [[UIStackView alloc]
-        initWithArrangedSubviews:@[self.runButton, self.demoButton]];
-    buttons.translatesAutoresizingMaskIntoConstraints = NO;
-    buttons.axis = UILayoutConstraintAxisVertical;
-    buttons.spacing = 8;
-    buttons.distribution = UIStackViewDistributionFill;
     [self.view addSubview:self.output];
-    [self.view addSubview:buttons];
+    [self.view addSubview:self.goButton];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
-    NSLayoutConstraint *runHeight = [self.runButton.heightAnchor
-        constraintEqualToConstant:44];
-    runHeight.priority = 999;
-    NSLayoutConstraint *demoHeight = [self.demoButton.heightAnchor
-        constraintEqualToConstant:44];
-    demoHeight.priority = 999;
     [NSLayoutConstraint activateConstraints:@[
         [self.output.topAnchor constraintEqualToAnchor:safe.topAnchor],
         [self.output.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor
                                                   constant:12],
         [self.output.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor
                                                    constant:-12],
-        [self.output.bottomAnchor constraintEqualToAnchor:buttons.topAnchor],
-        [buttons.leadingAnchor constraintEqualToAnchor:self.output.leadingAnchor],
-        [buttons.trailingAnchor constraintEqualToAnchor:self.output.trailingAnchor],
-        [buttons.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor
-                                             constant:-10],
-        runHeight,
-        demoHeight,
+        [self.output.bottomAnchor constraintEqualToAnchor:self.goButton.topAnchor],
+        [self.goButton.leadingAnchor constraintEqualToAnchor:self.output.leadingAnchor],
+        [self.goButton.trailingAnchor constraintEqualToAnchor:self.output.trailingAnchor],
+        [self.goButton.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor
+                                                    constant:-10],
+        [self.goButton.heightAnchor constraintEqualToConstant:44],
     ]];
-}
-
-- (void)viewDidAppear:(BOOL)animated
-{
-    [super viewDidAppear:animated];
-    if (self.autoStarted ||
-        ![NSProcessInfo.processInfo.arguments containsObject:@"--auto"]) {
-        return;
-    }
-    self.autoStarted = YES;
-    [self run];
 }
 
 - (void)appendNow:(NSString *)line
@@ -181,239 +143,91 @@ static NSString *SystemValue(const char *name)
     [self append:[NSString stringWithFormat:@"\n== %@ ==", title]];
 }
 
-- (void)setRunTitle:(NSString *)title
+- (void)setButton:(NSString *)title enabled:(BOOL)enabled
 {
     dispatch_async(dispatch_get_main_queue(), ^{
-        [self.runButton setTitle:title forState:UIControlStateNormal];
+        [self.goButton setTitle:title forState:UIControlStateNormal];
+        self.goButton.enabled = enabled;
     });
 }
 
-- (void)finish:(int)status
-{
-    dispatch_async(dispatch_get_main_queue(), ^{
-        self.running = NO;
-        self.runButton.enabled = status != KRWStatusOK;
-        [self.runButton setTitle:status == KRWStatusOK ? @"PASS" : @"TRY AGAIN"
-                         forState:UIControlStateNormal];
-        if (status == KRWStatusOK && rc_demo_supported()) {
-            self.demoButton.hidden = NO;
-            self.demoButton.enabled = YES;
-            [self.demoButton setTitle:@"Launch demo"
-                              forState:UIControlStateNormal];
-        } else {
-            self.demoButton.hidden = YES;
-        }
-    });
-}
-
-- (void)launchDemo
-{
-    if (self.running || !self.demoButton.enabled) return;
-    if (!rc_demo_supported()) {
-        [self append:@"SpringBoard demo is not supported on this build."];
-        return;
-    }
-    self.demoButton.enabled = NO;
-    [self.demoButton setTitle:@"Launching demo..."
-                      forState:UIControlStateNormal];
-    [self appendStage:@"SpringBoard demo"];
-    __weak TerminusViewController *weakSelf = self;
-    rc_set_log_sink(^(NSString *line) {
-        [weakSelf appendLog:line];
-    });
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        KRWInfo info = krw_info();
-        rc_compat_init(info.kernelSlide);
-        int quiesceStatus = krw_transport_quiesce(30000);
-        [self append:[NSString stringWithFormat:
-            @"DEMO transport quiesce status=%d", quiesceStatus]];
-        krw_set_hold_unloads(1);
-        if (krw_kread_bulk_session_begin() != KRWStatusOK) {
-            krw_set_hold_unloads(0);
-            NSString *message = krw_last_error() ?: @"bulk session begin failed";
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [self append:[NSString stringWithFormat:@"Demo failed: %@",
-                    message]];
-                self.demoButton.enabled = YES;
-                [self.demoButton setTitle:@"Launch demo"
-                                  forState:UIControlStateNormal];
-            });
-            return;
-        }
-        int status = rc_run(^(NSInteger stage) {
-            [self append:[NSString stringWithFormat:
-                @"SpringBoard demo stage %ld", (long)stage]];
-        });
-        krw_set_hold_unloads(0);
-        int endStatus = krw_kread_bulk_session_end();
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (status != 0) {
-                [self append:[NSString stringWithFormat:
-                    @"Demo failed: RemoteCall status %d", status]];
-                self.demoButton.enabled = YES;
-                [self.demoButton setTitle:@"Launch demo"
-                                  forState:UIControlStateNormal];
-            } else if (endStatus != KRWStatusOK) {
-                [self append:[NSString stringWithFormat:
-                    @"Demo launched, but bulk cleanup failed: %@",
-                    krw_last_error() ?: @"unknown"]];
-                [self.demoButton setTitle:@"Demo running"
-                                  forState:UIControlStateNormal];
-            } else {
-                [self append:@"SpringBoard demo overlay installed."];
-                [self.demoButton setTitle:@"Demo running"
-                                  forState:UIControlStateNormal];
-            }
-        });
-    });
-}
-
-- (void)run
+- (void)runAPN
 {
     if (self.running) return;
     self.running = YES;
-    self.runButton.enabled = NO;
-    self.demoButton.hidden = YES;
+    self.goButton.enabled = NO;
+    [self.goButton setTitle:@"运行中..." forState:UIControlStateNormal];
     self.output.text = self.headerText;
-    [self.runButton setTitle:@"INITIALIZING" forState:UIControlStateNormal];
-    [self appendStage:@"1/2  Initialize"];
-    [self append:@"Resolving KASLR and preparing the kernel primitive."];
+    [self appendStage:@"1/2  Initialize kernel R/W"];
+    [self append:@"Resolving KASLR and setting up the kernel primitive."];
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
-        BOOL kaslrOnly = [arguments containsObject:@"--kaslr-only"];
-        BOOL standardProofDuringInit =
-            [arguments containsObject:@"--krw-proof"];
-        BOOL bulkProofDuringInit =
-            [arguments containsObject:@"--fast-bulk-rw-proof"];
-        BOOL proofDuringInit = standardProofDuringInit || bulkProofDuringInit;
         krw_log_block_t logger = ^(NSString *line) {
             [self appendLog:line];
         };
         int status = krw_init(logger);
-
         if (status == KRWStatusSlideStaged) {
-            if (kaslrOnly) {
-                [self appendStage:@"PASS"];
-                [self append:@"KASLR slide resolved and cached for this boot."];
-                [self finish:KRWStatusOK];
-                return;
-            }
             [self append:@"KASLR slide cached. Continuing initialization."];
             status = krw_init(logger);
         }
         if (status != KRWStatusOK) {
             [self appendStage:@"FAIL"];
-            [self append:krw_last_error() ?: @"Initialization failed."];
-            [self finish:status];
+            [self append:[NSString stringWithFormat:@"kernel R/W init failed: %@",
+                krw_last_error() ?: @"unknown"]];
+            self.running = NO;
+            [self setButton:@"重试" enabled:YES];
             return;
         }
-
-        NSString *machine = [SystemValue("hw.machine") lowercaseString];
-        NSString *build = SystemValue("kern.osversion");
-        // A zero read guard is reported only after this session has opened
-        // its socket carrier and stopped ANE. Select its cleanup path from
-        // that live state rather than from a fixed device name.
-        KRWInfo sessionInfo = krw_info();
-        BOOL stableSocket = sessionInfo.primitiveReadSize == sizeof(uint64_t) &&
-            sessionInfo.sourceGuardSize == 0;
-        NSString *suite = @"kernel I/O conformance";
-        if (stableSocket) {
-            suite = @"stable socket regression";
-        } else if (bulkProofDuringInit) {
-            suite = @"bulk regression";
-        } else if ([machine isEqualToString:@"iphone19,4"] &&
-                   [build isEqualToString:@"24A94425"]) {
-            suite = @"libkrw conformance";
-        }
-        if (stableSocket || !proofDuringInit) {
-            [self setRunTitle:@"TESTING"];
-            [self appendStage:[NSString stringWithFormat:@"2/2  %@", suite]];
-            [self append:stableSocket ?
-                @"Checking a kernel read, write, restore, and 128 socket reads." :
-                @"Verifying read, write, allocation and exact restore."];
-            status = krw_run_probe();
-            if (status != KRWStatusOK) {
-                NSString *proofError = [krw_last_error() copy];
-                if (stableSocket) {
-                    int closeStatus = krw_deinit();
-                    if (closeStatus != KRWStatusOK) {
-                        [self append:[NSString stringWithFormat:
-                            @"Cleanup failed: %@", krw_last_error()]];
-                    }
-                }
-                [self appendStage:@"FAIL"];
-                [self append:proofError ?: @"Conformance failed."];
-                [self finish:status];
-                return;
-            }
-        }
-
         KRWInfo info = krw_info();
-        if (stableSocket) {
-            status = krw_deinit();
-            if (status != KRWStatusOK) {
-                [self appendStage:@"FAIL"];
-                [self append:[NSString stringWithFormat:
-                    @"Socket cleanup failed: %@", krw_last_error()]];
-                [self finish:status];
-                return;
-            }
-        }
-        [self appendStage:@"PASS"];
-        [self append:[NSString stringWithFormat:@"%@ passed.", suite]];
         [self append:[NSString stringWithFormat:
-            @"Kernel base: %#llx\nKernel slide: %#llx\nCapabilities: %#llx",
-            info.kernelBase, info.kernelSlide, info.capabilities]];
-        [self finish:KRWStatusOK];
+            @"kernel R/W ready slide=%#llx base=%#llx",
+            info.kernelSlide, info.kernelBase]];
+
+        [self appendStage:@"2/2  Enable APN settings"];
+        int rc = apn_enable_run(^(NSString *line) {
+            [self appendLog:line];
+        });
+        if (rc == 0) {
+            [self appendStage:@"SUCCESS"];
+            [self append:@"APN 设置已开启。请重启手机后在 设置 -> 蜂窝网络 中查看。"];
+        } else {
+            [self appendStage:@"FAIL"];
+            [self append:[NSString stringWithFormat:
+                @"开启 APN 设置失败 (rc=%d): %@", rc,
+                krw_last_error() ?: @"see log above"]];
+        }
+        self.running = NO;
+        [self setButton:(rc == 0 ? @"已完成，重启生效" : @"重试")
+                enabled:(rc != 0)];
     });
 }
 
 @end
 
-
-@interface TerminusSceneDelegate : UIResponder <UIWindowSceneDelegate>
-@property(nonatomic) UIWindow *window;
+@interface APNAppDelegate : UIResponder <UIApplicationDelegate>
+@property(nonatomic, strong) UIWindow *window;
 @end
 
-@implementation TerminusSceneDelegate
-
-- (void)scene:(UIScene *)scene
-    willConnectToSession:(UISceneSession *)session
-                 options:(UISceneConnectionOptions *)options
-{
-    (void)session;
-    (void)options;
-    if (![scene isKindOfClass:UIWindowScene.class]) return;
-
-    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
-    self.window.rootViewController = [TerminusViewController new];
-    [self.window makeKeyAndVisible];
-}
-
-@end
-
-
-@interface TerminusAppDelegate : UIResponder <UIApplicationDelegate>
-@end
-
-@implementation TerminusAppDelegate
+@implementation APNAppDelegate
 
 - (BOOL)application:(UIApplication *)application
-    didFinishLaunchingWithOptions:(NSDictionary *)options
+    didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
 {
-    (void)options;
-    application.idleTimerDisabled = YES;
+    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    UIViewController *root = [APNViewController new];
+    UINavigationController *nav = [[UINavigationController alloc]
+        initWithRootViewController:root];
+    self.window.rootViewController = nav;
+    [self.window makeKeyAndVisible];
     return YES;
 }
 
 @end
 
-
 int main(int argc, char *argv[])
 {
     @autoreleasepool {
         return UIApplicationMain(argc, argv, nil,
-            NSStringFromClass(TerminusAppDelegate.class));
+                                 NSStringFromClass(APNAppDelegate.class));
     }
 }
