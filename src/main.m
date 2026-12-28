@@ -204,6 +204,27 @@ static NSString *SystemValue(const char *name)
 
 @end
 
+
+@interface APNSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property(nonatomic, strong) UIWindow *window;
+@end
+
+@implementation APNSceneDelegate
+
+- (void)scene:(UIScene *)scene
+    willConnectToSession:(UISceneSession *)session
+                 options:(UISceneConnectionOptions *)connectionOptions
+{
+    if (![scene isKindOfClass:UIWindowScene.class]) return;
+    self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+    APNViewController *root = [APNViewController new];
+    self.window.rootViewController = [[UINavigationController alloc]
+        initWithRootViewController:root];
+    [self.window makeKeyAndVisible];
+}
+
+@end
+
 @interface APNAppDelegate : UIResponder <UIApplicationDelegate>
 @property(nonatomic, strong) UIWindow *window;
 @end
@@ -213,12 +234,7 @@ static NSString *SystemValue(const char *name)
 - (BOOL)application:(UIApplication *)application
     didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
 {
-    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    UIViewController *root = [APNViewController new];
-    UINavigationController *nav = [[UINavigationController alloc]
-        initWithRootViewController:root];
-    self.window.rootViewController = nav;
-    [self.window makeKeyAndVisible];
+    // With the scene manifest present, APNSceneDelegate owns the window.
     return YES;
 }
 
