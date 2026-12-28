@@ -12,22 +12,56 @@ static void DemoLog(NSString *line)
     NSLog(@"[Demo] %@", line);
     static NSFileHandle *handle;
     static dispatch_once_t once;
+    static NSObject *lock;
     dispatch_once(&once, ^{
+        lock = [NSObject new];
         NSString *path = [NSHomeDirectory()
             stringByAppendingPathComponent:@"Documents/Demo.log"];
-        [NSFileManager.defaultManager createFileAtPath:path
-                                              contents:nil
-                                            attributes:nil];
+        if (![NSFileManager.defaultManager fileExistsAtPath:path]) {
+            [NSFileManager.defaultManager createFileAtPath:path
+                                                  contents:nil
+                                                attributes:nil];
+        }
         handle = [NSFileHandle fileHandleForWritingAtPath:path];
         [handle seekToEndOfFile];
     });
 
     NSData *data = [[line stringByAppendingString:@"\n"]
         dataUsingEncoding:NSUTF8StringEncoding];
-    @try {
-        [handle writeData:data];
-    } @catch (__unused NSException *exception) {
+    @synchronized (lock) {
+        @try {
+            [handle writeData:data];
+        } @catch (__unused NSException *exception) {
+        }
     }
+}
+
+// Public mirror for the RemoteCall code and other translation units.
+void RCDemoLog(NSString *line) { DemoLog(line); }
+
+// Liveness heartbeat: if the exploit thread wedges in a blocking driver call
+// we need to distinguish "still running" from "process was killed".
+static volatile int g_demoBusy = 0;
+static dispatch_source_t g_demoHeartbeat;
+
+static void StartDemoHeartbeat(void)
+{
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        g_demoHeartbeat = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,
+            0, 0, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+        dispatch_source_set_timer(g_demoHeartbeat,
+            dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC),
+            5 * NSEC_PER_SEC, NSEC_PER_SEC);
+        dispatch_source_set_event_handler(g_demoHeartbeat, ^{
+            if (g_demoBusy) {
+                RCDemoLog([NSString stringWithFormat:
+                    @"HEARTBEAT busy=%d phase=%s", g_demoBusy,
+                    g_demoBusy == 2 ? "rc" : "krw_init"]);
+            }
+        });
+        dispatch_resume(g_demoHeartbeat);
+    });
 }
 
 static void ReportRemoteCallStage(void (^report)(DemoPhase), NSInteger stage)
@@ -110,6 +144,8 @@ void RemoteCallRun(void (^phase)(DemoPhase))
 {
     void (^report)(DemoPhase) = [phase copy];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        g_demoBusy = 1;
+        StartDemoHeartbeat();
         NSString *machine = nil;
         NSString *build = nil;
         RCDemoTarget target = RCDemoCurrentTarget(&machine, &build);
@@ -151,8 +187,10 @@ void RemoteCallRun(void (^phase)(DemoPhase))
 
         BOOL x1RemoteCall = target == RCDemoTargetDuo24A94425 ||
             target == RCDemoTargetX1Phone24A446;
+        g_demoBusy = 2;
         BOOL passed = x1RemoteCall ? RunDuo(report) :
             RunLegacy(info, report);
+        g_demoBusy = 0;
         report(passed ? DemoPhaseDone : DemoPhaseFailed);
     });
 }
