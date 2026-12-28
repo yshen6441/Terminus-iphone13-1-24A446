@@ -11,6 +11,7 @@
 uint64_t gRCTaskExcGuard = 0x5ec;
 uint64_t gRCThreadCtid = 0x4d8;
 uint64_t gRCLrAfterMtxLock = 0xfffffff00a16538cULL;
+uint64_t gRCProcName = 0x55c;
 
 static BOOL RCCurrentTargetIs13A437(void)
 {
@@ -78,6 +79,9 @@ void rc_compat_init(uint64_t slide)
     gRCThreadCtid = h13 ? 0x4e0 : 0x4d8;
     gRCLrAfterMtxLock = h13 ? 0xfffffff00a1ae358ULL :
         0xfffffff00a16538cULL;
+    // A14/27.0 moved proc.p_name from 0x55c to 0x56d (lara profile
+    // off_proc_p_name and live lara.log both confirm 0x56d).
+    gRCProcName = h13 ? 0x56d : 0x55c;
 }
 
 int kreadbuf(uint64_t va, void *out, size_t len)

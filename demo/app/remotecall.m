@@ -595,7 +595,7 @@ int frankiesl0p_rc_statetest(void)
 #define RC_TASK_THREADS         0x50    // task.threads queue head (next at +0x50)
 #define RC_TASK_ITK_SPACE       0x310
 #define RC_TASK_EXC_GUARD       gRCTaskExcGuard   // task_exc_guard (32-bit)
-#define RC_PROC_NAME            0x55c
+#define RC_PROC_NAME            gRCProcName
 #define RC_THREAD_CHAIN         0x3f8   // thread.task_threads.next
 #define RC_THREAD_T_TRO         0x408
 #define RC_THREAD_MUTEX_DATA    0x430   // thread.ast(0x424)+4 = mutex, state.data at +8

@@ -39,6 +39,7 @@ void rc_compat_init(uint64_t slide);
 extern uint64_t gRCTaskExcGuard;
 extern uint64_t gRCThreadCtid;
 extern uint64_t gRCLrAfterMtxLock;
+extern uint64_t gRCProcName;
 
 int kreadbuf(uint64_t va, void *out, size_t len);
 uint64_t kread64(uint64_t va);
