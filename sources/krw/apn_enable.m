@@ -285,9 +285,9 @@ int apn_sandbox_escape(void (^ _Nullable logger)(NSString *line))
 
 #pragma mark - Carrier plist patching
 
-// Optional fallback used only when the direct write fails (read-only file):
-// open O_RDONLY, mmap MAP_SHARED, patch our vm_map_entry prot to RW through
-// kernel R/W, then memcpy into the mapping (the same trick lara's VFS uses).
+// The carrier plist directory is write-denied by the sandbox, but the file is
+// readable. Write through a MAP_SHARED mapping whose vm_map_entry prot is
+// raised to RW via kernel R/W (the same trick lara-f2's VFS overwrite uses).
 static BOOL APNPatchEntryProt(uint64_t entry)
 {
     uint32_t flags = 0;
@@ -315,26 +315,26 @@ static uint64_t APNFindMapEntry(uint64_t vmMap, uint64_t uaddr)
     return 0;
 }
 
-static BOOL APNWriteFileViaMapping(NSString *path, NSData *out,
-                                   void (^ _Nullable logger)(NSString *))
+static BOOL APNMapWriteFile(NSString *path, NSData *out,
+                            void (^ _Nullable logger)(NSString *))
 {
     int fd = open(path.fileSystemRepresentation, O_RDONLY);
     if (fd < 0) {
-        APNLog(logger, @"map fallback: open read failed errno=%d", errno);
+        APNLog(logger, @"map write: open read failed errno=%d", errno);
         return NO;
     }
     struct stat st;
     if (fstat(fd, &st) != 0 || st.st_size < 0) { close(fd); return NO; }
     size_t size = (size_t)st.st_size;
     if (out.length != size) {
-        APNLog(logger, @"map fallback: plist length (%lu) != file size (%zu)",
+        APNLog(logger, @"map write: plist length (%lu) != file size (%zu)",
                (unsigned long)out.length, size);
         close(fd);
         return NO;
     }
     void *map = mmap(NULL, size ? size : 1, PROT_READ, MAP_SHARED, fd, 0);
     if (map == MAP_FAILED) {
-        APNLog(logger, @"map fallback: mmap failed errno=%d", errno);
+        APNLog(logger, @"map write: mmap failed errno=%d", errno);
         close(fd);
         return NO;
     }
@@ -344,11 +344,9 @@ static BOOL APNWriteFileViaMapping(NSString *path, NSData *out,
         APNFindMapEntry(vmMap, (uint64_t)map) : 0;
     BOOL ok = entry && APNPatchEntryProt(entry);
     if (ok) {
-        APNLog(logger, @"map fallback: entry=%#llx vmMap=%#llx map=%p size=%zu prot patched",
-               entry, vmMap, map, size);
         memcpy(map, out.bytes, out.length);
     } else {
-        APNLog(logger, @"map fallback: vm_map entry not found (vmMap=%#llx map=%p entry=%#llx)",
+        APNLog(logger, @"map write: vm_map entry not found (vmMap=%#llx map=%p entry=%#llx)",
                vmMap, map, entry);
     }
     munmap(map, size);
@@ -356,73 +354,11 @@ static BOOL APNWriteFileViaMapping(NSString *path, NSData *out,
     return ok;
 }
 
-static BOOL APNWriteAllToFD(int fd, NSData *data)
-{
-    const uint8_t *p = data.bytes;
-    size_t left = data.length;
-    while (left) {
-        ssize_t n = write(fd, p, left);
-        if (n <= 0) return NO;
-        p += n;
-        left -= (size_t)n;
-    }
-    return YES;
-}
-
-// Try: clear immutable flag, direct rewrite, then temp+rename in the same
-// directory (rename only needs directory write permission, not file write).
-static BOOL APNDirectWriteFile(NSString *path, NSData *data,
-                               void (^ _Nullable logger)(NSString *))
-{
-    struct stat st;
-    if (stat(path.fileSystemRepresentation, &st) == 0) {
-        APNLog(logger, @"stat %@: size=%lld mode=%o uid=%u gid=%u flags=%#x",
-               path.lastPathComponent, (long long)st.st_size, st.st_mode & 07777,
-               st.st_uid, st.st_gid, st.st_flags);
-    }
-    errno = 0;
-    int cr = chflags(path.fileSystemRepresentation, 0);
-    if (cr != 0) {
-        APNLog(logger, @"chflags 0 failed errno=%d (%s)", errno, strerror(errno));
-    } else {
-        APNLog(logger, @"chflags 0 ok (immutable cleared if set)");
-    }
-    errno = 0;
-    int fd = open(path.fileSystemRepresentation, O_WRONLY | O_TRUNC);
-    if (fd >= 0) {
-        BOOL ok = APNWriteAllToFD(fd, data);
-        int savedErrno = errno;
-        close(fd);
-        if (ok) { APNLog(logger, @"direct rewrite ok"); return YES; }
-        APNLog(logger, @"direct rewrite write failed errno=%d (%s)",
-               savedErrno, strerror(savedErrno));
-    } else {
-        APNLog(logger, @"direct open failed errno=%d (%s)", errno, strerror(errno));
-    }
-
-    NSString *dir = [path stringByDeletingLastPathComponent];
-    NSString *tmp = [dir stringByAppendingPathComponent:
-        [NSString stringWithFormat:@".apn_tmp_%d_%u", getpid(), arc4random()]];
-    NSError *err = nil;
-    if ([data writeToFile:tmp options:0 error:&err]) {
-        if (rename(tmp.fileSystemRepresentation,
-                   path.fileSystemRepresentation) == 0) {
-            APNLog(logger, @"temp+rename rewrite ok");
-            return YES;
-        }
-        APNLog(logger, @"rename failed errno=%d (%s)", errno, strerror(errno));
-        unlink(tmp.fileSystemRepresentation);
-    } else {
-        APNLog(logger, @"temp write failed: %@", err.localizedDescription ?: @"?");
-    }
-    return NO;
-}
-
 // Pad a binary plist to an exact file size WITHOUT leaving garbage before the
-// trailer (CoreFoundation rejects a binary plist whose trailer does not sit
-// exactly at the end of offset table). Instead add one unreferenced dummy
-// ASCII-string object before the offset table, append its offset-table entry,
-// and update the trailer (numObjects + 1, offsetTableOffset + objSize).
+// trailer (CoreFoundation requires the trailer to sit exactly after the offset
+// table). We add one unreferenced dummy ASCII-string object before the offset
+// table, append its offset-table entry, and update the trailer
+// (numObjects + 1, offsetTableOffset + objSize).
 static uint64_t APNReadBE(const uint8_t *p, size_t n)
 {
     uint64_t v = 0;
@@ -432,9 +368,7 @@ static uint64_t APNReadBE(const uint8_t *p, size_t n)
 
 static void APNWriteBE(uint8_t *p, uint64_t v, size_t n)
 {
-    for (size_t i = 0; i < n; i++) {
-        p[n - 1 - i] = (uint8_t)(v >> (8 * i));
-    }
+    for (size_t i = 0; i < n; i++) p[n - 1 - i] = (uint8_t)(v >> (8 * i));
 }
 
 static NSData *APNPadBinaryPlist(NSData *in, NSUInteger target)
@@ -459,7 +393,6 @@ static NSData *APNPadBinaryPlist(NSData *in, NSUInteger target)
     uint8_t *db = dummy.mutableBytes;
     BOOL built = NO;
     if (objSize <= 15) {
-        // inline ASCII string: marker 0x50|count, then count bytes
         db[0] = (uint8_t)(0x50 | (objSize - 1));
         memset(db + 1, 'A', objSize - 1);
         built = YES;
@@ -495,24 +428,17 @@ static NSData *APNPadBinaryPlist(NSData *in, NSUInteger target)
     return out;
 }
 
-static NSData *APNPadXMLPlist(NSData *in, NSUInteger size)
-{
-    if (!in || in.length > size) return nil;
-    if (in.length == size) return in;
-    NSMutableData *out = [NSMutableData dataWithData:in];
-    NSMutableData *pad = [NSMutableData dataWithLength:size - in.length];
-    memset(pad.mutableBytes, ' ', pad.length);
-    [out appendData:pad];
-    return out;
-}
-
 static BOOL APNPatchPlistFile(NSString *path, void (^ _Nullable logger)(NSString *))
 {
     NSFileManager *fm = NSFileManager.defaultManager;
-    if (![fm fileExistsAtPath:path]) {
-        APNLog(logger, @"skip (not found): %@", path);
+    if (![fm fileExistsAtPath:path]) return NO;
+    struct stat st;
+    if (stat(path.fileSystemRepresentation, &st) != 0 || st.st_size <= 0) {
+        APNLog(logger, @"stat failed: %@", path.lastPathComponent);
         return NO;
     }
+    NSUInteger targetSize = (NSUInteger)st.st_size;
+
     NSError *err = nil;
     NSData *data = [NSData dataWithContentsOfFile:path options:0 error:&err];
     if (!data) {
@@ -522,10 +448,11 @@ static BOOL APNPatchPlistFile(NSString *path, void (^ _Nullable logger)(NSString
     @try {
         NSPropertyListFormat origFmt = 0;
         id obj = [NSPropertyListSerialization propertyListWithData:data
-            options:NSPropertyListMutableContainersAndLeaves format:&origFmt error:&err];
+            options:NSPropertyListMutableContainersAndLeaves
+            format:&origFmt error:&err];
         if (![obj isKindOfClass:NSDictionary.class]) {
-            // A previous attempt may have written an invalid (padded) plist.
-            // Fall back to the original copy dumped in Documents before any edit.
+            // A previous attempt may have written an invalid plist. Rebuild
+            // from the original copy saved in Documents before any edit.
             NSString *docsDir = [NSSearchPathForDirectoriesInDomains(
                 NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
             NSString *origPath = docsDir ? [docsDir stringByAppendingPathComponent:
@@ -536,19 +463,31 @@ static BOOL APNPatchPlistFile(NSString *path, void (^ _Nullable logger)(NSString
                 propertyListWithData:origData
                 options:NSPropertyListMutableContainersAndLeaves
                 format:&origFmt2 error:NULL] : nil;
-            if ([origObj isKindOfClass:NSDictionary.class]) {
-                APNLog(logger, @"%@: current plist unparseable, restoring from saved original (%@, %lu bytes)",
-                       path.lastPathComponent, origPath.lastPathComponent,
-                       (unsigned long)origData.length);
-                data = origData;
-                obj = origObj;
-                origFmt = origFmt2;
-            } else {
-                APNLog(logger, @"not a plist dictionary and no saved original, skipped: %@",
+            if (![origObj isKindOfClass:NSDictionary.class]) {
+                APNLog(logger, @"not a plist dictionary and no backup: %@",
                        path.lastPathComponent);
                 return NO;
             }
+            APNLog(logger, @"%@: current plist invalid, using backup orig",
+                   path.lastPathComponent);
+            data = origData;
+            obj = origObj;
+            origFmt = origFmt2;
         }
+        // Save the untouched original once, for future repair.
+        static NSMutableSet<NSString *> *savedNames;
+        if (!savedNames) savedNames = [NSMutableSet set];
+        NSString *docs = [NSSearchPathForDirectoriesInDomains(
+            NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
+        if (docs.length && ![savedNames containsObject:path.lastPathComponent]) {
+            NSString *origPath = [docs stringByAppendingPathComponent:
+                [@"orig_" stringByAppendingString:path.lastPathComponent]];
+            if (![fm fileExistsAtPath:origPath]) {
+                [data writeToFile:origPath atomically:NO];
+                [savedNames addObject:path.lastPathComponent];
+            }
+        }
+
         NSMutableDictionary *dict = [obj isKindOfClass:NSMutableDictionary.class]
             ? obj : [obj mutableCopy];
         id oldEdge = dict[@"AllowEDGEEditing"];
@@ -558,95 +497,52 @@ static BOOL APNPatchPlistFile(NSString *path, void (^ _Nullable logger)(NSString
         [dict removeObjectForKey:@"MyAccountURLTitle"];
         [dict removeObjectForKey:@"MyAccountURL"];
         [dict removeObjectForKey:@"CarrierBookmarks"];
-        APNLog(logger, @"%@: before EDGE=%@ attach=%@ CarriersBookmarksPresent=%d",
-               path.lastPathComponent, oldEdge, oldAttach,
-               oldAttach != nil);
 
-        // Serialize in the original format first (so the on-disk shape stays
-        // the one CommCenter wrote), and keep the other format as a candidate
-        // for the in-place mapping fallback when the direct write is denied.
-        BOOL origXML = (origFmt == NSPropertyListXMLFormat_v1_0);
-        NSPropertyListFormat fmtA = origXML ? NSPropertyListXMLFormat_v1_0
-                                            : NSPropertyListBinaryFormat_v1_0;
-        NSPropertyListFormat fmtB = origXML ? NSPropertyListBinaryFormat_v1_0
-                                            : NSPropertyListXMLFormat_v1_0;
-        NSData *outA = [NSPropertyListSerialization dataWithPropertyList:dict
-            format:fmtA options:0 error:&err];
-        NSData *outB = [NSPropertyListSerialization dataWithPropertyList:dict
-            format:fmtB options:0 error:&err];
-        APNLog(logger, @"%@: file=%lu fmt=%ld outA=%lu(%s) outB=%lu(%s)",
-               path.lastPathComponent, (unsigned long)data.length, (long)origFmt,
-               (unsigned long)outA.length, origXML ? "xml" : "bin",
-               (unsigned long)outB.length, origXML ? "bin" : "xml");
-        NSData *out = outA ?: outB;
+        NSData *out = [NSPropertyListSerialization dataWithPropertyList:dict
+            format:NSPropertyListBinaryFormat_v1_0 options:0 error:&err];
         if (!out) {
-            APNLog(logger, @"serialize failed %@", path);
+            APNLog(logger, @"serialize failed %@", path.lastPathComponent);
+            return NO;
+        }
+        if (out.length > targetSize) {
+            NSArray<NSString *> *optional = @[
+                @"RemoteCardProvisioningSettings",
+                @"PhoneNumberRegistrationGatewayAddress",
+                @"StatusBarImages",
+                @"StockSymboli",
+                @"CustomerServicePhoneNumber",
+                @"OTASoftwareUpdate",
+                @"CarrierBookmarks",
+            ];
+            NSMutableArray<NSString *> *removed = [NSMutableArray array];
+            for (NSString *key in optional) {
+                if (out.length <= targetSize) break;
+                if (dict[key] == nil) continue;
+                [dict removeObjectForKey:key];
+                [removed addObject:key];
+                NSData *again = [NSPropertyListSerialization
+                    dataWithPropertyList:dict
+                    format:NSPropertyListBinaryFormat_v1_0
+                    options:0 error:&err];
+                if (!again) break;
+                out = again;
+            }
+            APNLog(logger, @"%@: trimmed %@ -> %lu/%lu",
+                   path.lastPathComponent, removed,
+                   (unsigned long)out.length, (unsigned long)targetSize);
+        }
+        NSData *padded = APNPadBinaryPlist(out, targetSize);
+        if (!padded) {
+            APNLog(logger, @"@%@: cannot grow plist %lu to file size %lu",
+                   path.lastPathComponent, (unsigned long)out.length,
+                   (unsigned long)targetSize);
+            return NO;
+        }
+        if (!APNMapWriteFile(path, padded, logger)) {
+            APNLog(logger, @"@%@: map write failed", path.lastPathComponent);
             return NO;
         }
 
-        // Debug dump into the app's Documents so the user can share it.
-        NSString *docs = [NSSearchPathForDirectoriesInDomains(
-            NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
-        if (docs.length) {
-            NSString *base = path.lastPathComponent;
-            [data writeToFile:[docs stringByAppendingPathComponent:
-                [@"orig_" stringByAppendingString:base]] atomically:NO];
-            [outA writeToFile:[docs stringByAppendingPathComponent:
-                [@"new_" stringByAppendingString:base]] atomically:NO];
-        }
-
-        BOOL wrote = APNDirectWriteFile(path, out, logger);
-        if (!wrote) {
-            // If the direct route is sandbox-denied, the in-place mapping route
-            // needs a blob of at most the original size. Trim a few optional
-            // display/eSIM fields from the dict until the binary serialization
-            // fits, then pad to the exact original size and write through a
-            // KRW-writable MAP_SHARED mapping.
-            if (outA.length > data.length) {
-                NSArray<NSString *> *optional = @[
-                    @"RemoteCardProvisioningSettings",
-                    @"PhoneNumberRegistrationGatewayAddress",
-                    @"StatusBarImages",
-                    @"StockSymboli",
-                    @"CustomerServicePhoneNumber",
-                    @"OTASoftwareUpdate",
-                    @"CarrierBookmarks",
-                ];
-                NSMutableArray<NSString *> *removed = [NSMutableArray array];
-                for (NSString *key in optional) {
-                    if (outA.length <= data.length) break;
-                    if (dict[key] == nil) continue;
-                    [dict removeObjectForKey:key];
-                    [removed addObject:key];
-                    NSData *again = [NSPropertyListSerialization
-                        dataWithPropertyList:dict
-                        format:NSPropertyListBinaryFormat_v1_0
-                        options:0 error:&err];
-                    if (!again) break;
-                    outA = again;
-                }
-                APNLog(logger, @"%@: trimmed keys=%@ now=%lu file=%lu",
-                       path.lastPathComponent, removed,
-                       (unsigned long)outA.length, (unsigned long)data.length);
-            }
-            NSData *padded = nil;
-            if (outA.length <= data.length) {
-                padded = APNPadBinaryPlist(outA, data.length);
-            } else if (outB.length <= data.length) {
-                padded = APNPadXMLPlist(outB, data.length);
-            }
-            if (!padded) {
-                APNLog(logger, @"@%@: mapping fallback unavailable (bin=%lu xml=%lu file=%lu)",
-                       path.lastPathComponent, (unsigned long)outA.length,
-                       (unsigned long)outB.length, (unsigned long)data.length);
-                return NO;
-            }
-            if (!APNWriteFileViaMapping(path, padded, logger)) {
-                APNLog(logger, @"@%@: mapping fallback write failed", path.lastPathComponent);
-                return NO;
-            }
-            wrote = YES;
-        }
         NSData *back = [NSData dataWithContentsOfFile:path];
         NSPropertyListFormat backFmt = 0;
         id verify = back ? [NSPropertyListSerialization propertyListWithData:back
@@ -655,29 +551,12 @@ static BOOL APNPatchPlistFile(NSString *path, void (^ _Nullable logger)(NSString
             [verify[@"AllowEDGEEditing"] boolValue] &&
             [verify[@"AllowAttachAPNEditing"] boolValue] &&
             verify[@"MyAccountURLTitle"] == nil;
-        APNLog(logger, @"patched %@: EDGE %@->%@ attach %@->%@ verify=%d (back=%lu fmt=%ld)",
-               path.lastPathComponent, oldEdge, dict[@"AllowEDGEEditing"],
-               oldAttach, dict[@"AllowAttachAPNEditing"], ok,
-               (unsigned long)back.length, (long)backFmt);
+        APNLog(logger, @"patched %@: EDGE %@->1 attach %@->1 verify=%d",
+               path.lastPathComponent, oldEdge, oldAttach, ok);
         return ok;
     } @catch (NSException *ex) {
-        APNLog(logger, @"exception on %@: %@", path, ex.description);
+        APNLog(logger, @"exception on %@: %@", path.lastPathComponent, ex.description);
         return NO;
-    }
-}
-
-static void APNAddBundleCarrierPlists(NSMutableArray<NSString *> *paths,
-                                      NSString *root)
-{
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSArray<NSString *> *items = [fm contentsOfDirectoryAtPath:root error:NULL];
-    for (NSString *name in items) {
-        NSString *dir = [root stringByAppendingPathComponent:name];
-        BOOL isDir = NO;
-        if (![fm fileExistsAtPath:dir isDirectory:&isDir] || !isDir) continue;
-        if (![name hasSuffix:@".bundle"]) continue;
-        NSString *plist = [dir stringByAppendingPathComponent:@"carrier.plist"];
-        if ([fm fileExistsAtPath:plist]) [paths addObject:plist];
     }
 }
 
@@ -689,7 +568,7 @@ int apn_enable_run(void (^ _Nullable logger)(NSString *line))
         return -1;
     }
 
-    NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithArray:@[
+    NSArray<NSString *> *paths = @[
         @"/var/mobile/Library/Carrier Bundles/Library/Preferences/com.apple.carrier_1.plist",
         @"/var/mobile/Library/Carrier Bundles/Library/Preferences/com.apple.carrier_2.plist",
         @"/var/mobile/Library/Carrier Bundles/Library/Preferences/com.apple.carrier.plist",
@@ -697,20 +576,12 @@ int apn_enable_run(void (^ _Nullable logger)(NSString *line))
         @"/var/mobile/Library/Preferences/com.apple.carrier_1.plist",
         @"/var/mobile/Library/Preferences/com.apple.carrier_2.plist",
         @"/var/mobile/Library/Preferences/com.apple.carrier.plist",
-    ]];
-    APNAddBundleCarrierPlists(paths,
-        @"/var/mobile/Library/Carrier Bundles/iPhone");
-    APNAddBundleCarrierPlists(paths,
-        @"/var/mobile/Library/Carrier Bundles/Overlay");
+    ];
 
     int patched = 0;
-    int skipped = 0;
     for (NSString *path in paths) {
-        BOOL exists = [NSFileManager.defaultManager fileExistsAtPath:path];
-        if (!exists) { skipped++; continue; }
         if (APNPatchPlistFile(path, logger)) patched++;
     }
-    APNLog(logger, @"APN enabler done: patched=%d candidates=%lu",
-           patched, (unsigned long)paths.count);
+    APNLog(logger, @"APN enabler done: patched=%d", patched);
     return patched > 0 ? 0 : -1;
 }

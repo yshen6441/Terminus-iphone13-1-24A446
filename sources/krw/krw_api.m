@@ -320,9 +320,6 @@ int krw_kreadbuf(uint64_t address, void *output, size_t size) {
                     socketError.localizedDescription ?: @"socket read failed");
             }
             gLastError = @"";
-            [gContext recordAPIEvent:[NSString stringWithFormat:
-                @"KRW_API kreadbuf PASS address=%@ size=0x%zx route=socket ane_per_operation=0 elapsed_ms=%llu",
-                Hex64(address), size, ElapsedMilliseconds(start)]];
             return KRWStatusOK;
         }
         if (!(gContext.capabilities & KRWCapabilityArbitraryMappedRead)) {
@@ -591,9 +588,6 @@ int krw_kwritebuf(uint64_t address, const void *input, size_t size) {
                     socketError.localizedDescription ?: @"socket write failed");
             }
             gLastError = @"";
-            [gContext recordAPIEvent:[NSString stringWithFormat:
-                @"KRW_API kwritebuf PASS address=%@ size=0x%zx route=socket ane_per_operation=0 neighbors_restored=1 elapsed_ms=%llu",
-                Hex64(address), size, ElapsedMilliseconds(start)]];
             return KRWStatusOK;
         }
         if (!(gContext.capabilities & KRWCapabilityArbitraryMappedWrite)) {
