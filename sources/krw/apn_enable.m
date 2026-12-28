@@ -588,8 +588,22 @@ int apn_enable_run(void (^ _Nullable logger)(NSString *line))
         @"/var/mobile/Library/Preferences/com.apple.carrier.plist",
     ];
 
+    // On iOS 27 the persistent carrier configuration lives in
+    // /var/mobile/Library/Carrier Bundles/Overlay/device+carrier+<MCCMNC>+<...>.plist.
+    // Patch every overlay plist too, otherwise the change disappears after a
+    // reboot (CommCenter regenerates the preferences copy from the overlay).
+    NSMutableArray<NSString *> *all = [paths mutableCopy];
+    NSString *overlay = @"/var/mobile/Library/Carrier Bundles/Overlay";
+    NSArray<NSString *> *files = [[NSFileManager defaultManager]
+        contentsOfDirectoryAtPath:overlay error:NULL];
+    for (NSString *name in files) {
+        if ([name.pathExtension isEqualToString:@"plist"]) {
+            [all addObject:[overlay stringByAppendingPathComponent:name]];
+        }
+    }
+
     int patched = 0;
-    for (NSString *path in paths) {
+    for (NSString *path in all) {
         if (APNPatchPlistFile(path, logger)) patched++;
     }
     APNLog(logger, @"APN enabler done: patched=%d", patched);
