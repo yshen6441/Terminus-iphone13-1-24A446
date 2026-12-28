@@ -316,7 +316,6 @@ static uint64_t APNFindMapEntry(uint64_t vmMap, uint64_t uaddr)
 }
 
 static BOOL APNWriteFileViaMapping(NSString *path, NSData *out,
-                                   BOOL padWithSpaces,
                                    void (^ _Nullable logger)(NSString *))
 {
     int fd = open(path.fileSystemRepresentation, O_RDONLY);
@@ -327,8 +326,8 @@ static BOOL APNWriteFileViaMapping(NSString *path, NSData *out,
     struct stat st;
     if (fstat(fd, &st) != 0 || st.st_size < 0) { close(fd); return NO; }
     size_t size = (size_t)st.st_size;
-    if (out.length > size) {
-        APNLog(logger, @"map fallback: new plist (%lu) larger than file (%zu)",
+    if (out.length != size) {
+        APNLog(logger, @"map fallback: plist length (%lu) != file size (%zu)",
                (unsigned long)out.length, size);
         close(fd);
         return NO;
@@ -345,17 +344,12 @@ static BOOL APNWriteFileViaMapping(NSString *path, NSData *out,
         APNFindMapEntry(vmMap, (uint64_t)map) : 0;
     BOOL ok = entry && APNPatchEntryProt(entry);
     if (ok) {
+        APNLog(logger, @"map fallback: entry=%#llx vmMap=%#llx map=%p size=%zu prot patched",
+               entry, vmMap, map, size);
         memcpy(map, out.bytes, out.length);
-        if (size > out.length) {
-            // Only a text (XML) plist can be padded with trailing whitespace;
-            // a binary plist's trailer is at the end of the file, so a
-            // short binary blob cannot be left in a larger file.
-            if (!padWithSpaces) { ok = NO; }
-            else memset((uint8_t *)map + out.length, ' ', size - out.length);
-        }
     } else {
-        APNLog(logger, @"map fallback: vm_map entry not found (vmMap=%#llx map=%p)",
-               vmMap, map);
+        APNLog(logger, @"map fallback: vm_map entry not found (vmMap=%#llx map=%p entry=%#llx)",
+               vmMap, map, entry);
     }
     munmap(map, size);
     close(fd);
@@ -424,6 +418,33 @@ static BOOL APNDirectWriteFile(NSString *path, NSData *data,
     return NO;
 }
 
+// Pad a binary plist to an exact file size by inserting zero bytes between
+// the offset table and the 32-byte trailer (trailer stays at the end of the
+// file, offsetTableOffset is relative to the start and still valid; the
+// padding is simply unreferenced).
+static NSData *APNPadBinaryPlist(NSData *in, NSUInteger size)
+{
+    if (!in || in.length < 32 || in.length > size) return nil;
+    if (in.length == size) return in;
+    NSMutableData *out = [NSMutableData dataWithLength:size];
+    if (!out) return nil;
+    memcpy(out.mutableBytes, in.bytes, in.length - 32);
+    memcpy((uint8_t *)out.mutableBytes + size - 32,
+           (const uint8_t *)in.bytes + in.length - 32, 32);
+    return out;
+}
+
+static NSData *APNPadXMLPlist(NSData *in, NSUInteger size)
+{
+    if (!in || in.length > size) return nil;
+    if (in.length == size) return in;
+    NSMutableData *out = [NSMutableData dataWithData:in];
+    NSMutableData *pad = [NSMutableData dataWithLength:size - in.length];
+    memset(pad.mutableBytes, ' ', pad.length);
+    [out appendData:pad];
+    return out;
+}
+
 static BOOL APNPatchPlistFile(NSString *path, void (^ _Nullable logger)(NSString *))
 {
     NSFileManager *fm = NSFileManager.defaultManager;
@@ -454,6 +475,9 @@ static BOOL APNPatchPlistFile(NSString *path, void (^ _Nullable logger)(NSString
         [dict removeObjectForKey:@"MyAccountURLTitle"];
         [dict removeObjectForKey:@"MyAccountURL"];
         [dict removeObjectForKey:@"CarrierBookmarks"];
+        APNLog(logger, @"%@: before EDGE=%@ attach=%@ CarriersBookmarksPresent=%d",
+               path.lastPathComponent, oldEdge, oldAttach,
+               oldAttach != nil);
 
         // Serialize in the original format first (so the on-disk shape stays
         // the one CommCenter wrote), and keep the other format as a candidate
@@ -477,31 +501,69 @@ static BOOL APNPatchPlistFile(NSString *path, void (^ _Nullable logger)(NSString
             return NO;
         }
 
-        BOOL wrote = APNDirectWriteFile(path, out, logger);
-        if (!wrote) {
-            // In-place mapping fallback needs data <= existing file length.
-            // XML can be padded with trailing whitespace to the exact size;
-            // binary cannot be padded because its trailer is at the end.
-            NSData *mapOut = nil;
-            BOOL mapXML = NO;
-            if (outA && outA.length <= data.length &&
-                (origXML || outA.length == data.length)) {
-                mapOut = outA; mapXML = origXML;
-            } else if (outB && outB.length <= data.length &&
-                       (!origXML || outB.length == data.length)) {
-                mapOut = outB; mapXML = !origXML;
-            }
-            if (!mapOut) {
-                APNLog(logger, @"mapping fallback unavailable: no format fits file size %lu",
-                       (unsigned long)data.length);
-                return NO;
-            }
-            if (!APNWriteFileViaMapping(path, mapOut, mapXML, logger)) {
-                APNLog(logger, @"mapping fallback write failed: %@", path);
-                return NO;
-            }
+        // Debug dump into the app's Documents so the user can share it.
+        NSString *docs = [NSSearchPathForDirectoriesInDomains(
+            NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
+        if (docs.length) {
+            NSString *base = path.lastPathComponent;
+            [data writeToFile:[docs stringByAppendingPathComponent:
+                [@"orig_" stringByAppendingString:base]] atomically:NO];
+            [outA writeToFile:[docs stringByAppendingPathComponent:
+                [@"new_" stringByAppendingString:base]] atomically:NO];
         }
 
+        BOOL wrote = APNDirectWriteFile(path, out, logger);
+        if (!wrote) {
+            // If the direct route is sandbox-denied, the in-place mapping route
+            // needs a blob of at most the original size. Trim a few optional
+            // display/eSIM fields from the dict until the binary serialization
+            // fits, then pad to the exact original size and write through a
+            // KRW-writable MAP_SHARED mapping.
+            if (outA.length > data.length) {
+                NSArray<NSString *> *optional = @[
+                    @"RemoteCardProvisioningSettings",
+                    @"PhoneNumberRegistrationGatewayAddress",
+                    @"StatusBarImages",
+                    @"StockSymboli",
+                    @"CustomerServicePhoneNumber",
+                    @"OTASoftwareUpdate",
+                    @"CarrierBookmarks",
+                ];
+                NSMutableArray<NSString *> *removed = [NSMutableArray array];
+                for (NSString *key in optional) {
+                    if (outA.length <= data.length) break;
+                    if (dict[key] == nil) continue;
+                    [dict removeObjectForKey:key];
+                    [removed addObject:key];
+                    NSData *again = [NSPropertyListSerialization
+                        dataWithPropertyList:dict
+                        format:NSPropertyListBinaryFormat_v1_0
+                        options:0 error:&err];
+                    if (!again) break;
+                    outA = again;
+                }
+                APNLog(logger, @"%@: trimmed keys=%@ now=%lu file=%lu",
+                       path.lastPathComponent, removed,
+                       (unsigned long)outA.length, (unsigned long)data.length);
+            }
+            NSData *padded = nil;
+            if (outA.length <= data.length) {
+                padded = APNPadBinaryPlist(outA, data.length);
+            } else if (outB.length <= data.length) {
+                padded = APNPadXMLPlist(outB, data.length);
+            }
+            if (!padded) {
+                APNLog(logger, @"@%@: mapping fallback unavailable (bin=%lu xml=%lu file=%lu)",
+                       path.lastPathComponent, (unsigned long)outA.length,
+                       (unsigned long)outB.length, (unsigned long)data.length);
+                return NO;
+            }
+            if (!APNWriteFileViaMapping(path, padded, logger)) {
+                APNLog(logger, @"@%@: mapping fallback write failed", path.lastPathComponent);
+                return NO;
+            }
+            wrote = YES;
+        }
         NSData *back = [NSData dataWithContentsOfFile:path];
         NSPropertyListFormat backFmt = 0;
         id verify = back ? [NSPropertyListSerialization propertyListWithData:back
