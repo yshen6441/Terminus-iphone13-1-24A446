@@ -26,7 +26,7 @@ FOUNDATION_EXPORT int apn_sandbox_escape(void (^ _Nullable logger)(NSString *lin
 FOUNDATION_EXPORT void apn_set_ctwap_preset(BOOL enabled);
 /// Escalate this process's effective uid to 0 through kernel R/W so the
 /// system reboot() call is permitted. Call while the KRW session is active.
-FOUNDATION_EXPORT int apn_prepare_reboot(void);
+FOUNDATION_EXPORT int apn_prepare_reboot(void (^ _Nullable logger)(NSString *line));
 
 NS_ASSUME_NONNULL_END
 
